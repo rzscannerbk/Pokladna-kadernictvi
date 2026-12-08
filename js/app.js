@@ -10,7 +10,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': 
 
 // ---------------- Výchozí nastavení ----------------
 const VYCHOZI = {
-  firma: { nazev: 'Kadeřnictví', adresa: '', ico: '', telefon: '', paticka: 'Děkujeme a těšíme se na Vás!' },
+  firma: { nazev: 'Kadeřnictví', adresa: '', ico: '', telefon: '', ucet: '', qr: '', qrJenPrevod: false, paticka: 'Děkujeme a těšíme se na Vás!' },
   cenik: [
     { nazev: 'Dámský střih', cena: 450 }, { nazev: 'Pánský střih', cena: 250 },
     { nazev: 'Dětský střih', cena: 180 }, { nazev: 'Mytí + foukaná', cena: 300 },
@@ -32,6 +32,26 @@ async function nactiNastaveni() {
   };
 }
 const ulozNastaveni = () => kv.set('nastaveni', N);
+
+// QR kód z nastavení jako načtený obrázek (pro tisk i zobrazení)
+let qrImg = null;
+function nactiQr() {
+  qrImg = null;
+  if (!N.firma.qr) return Promise.resolve();
+  return new Promise(res => { const i = new Image(); i.onload = () => { qrImg = i; res(); }; i.onerror = res; i.src = N.firma.qr; });
+}
+// Zmenšení nahraného obrázku a uložení jako PNG (max. 400 px)
+async function zpracujQr(soubor) {
+  const url = URL.createObjectURL(soubor);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Soubor není obrázek.')); i.src = url; });
+  const k = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  return c.toDataURL('image/png');
+}
 
 // ---------------- Pomocné UI ----------------
 function toast(text, typ = '') {
@@ -111,6 +131,12 @@ function kresliKosik() {
   if (!kosik.length) otevriKosik(false);
   $$('#platby button').forEach(b => b.classList.toggle('akt', b.dataset.p === platba));
   $('#hotovost').hidden = platba !== 'hotove';
+  const qp = $('#qr-platba');
+  qp.hidden = !(platba === 'qr' && N.firma.qr && kosik.length);
+  if (!qp.hidden) {
+    $('img', qp).src = N.firma.qr;
+    $('.qr-castka', qp).textContent = kc(soucet()) + (N.firma.ucet ? ' · ' + N.firma.ucet : '');
+  }
   aktualizujVraceni();
   $('#zaplatit').disabled = !kosik.length;
 }
@@ -217,7 +243,7 @@ async function zaplatit() {
 }
 
 async function tiskniDoklad(d) {
-  const R = radkyUctenky(d, N.firma);
+  const R = radkyUctenky(d, N.firma, qrImg);
   await tiskniRadky(R);
 }
 async function tiskniRadky(R) {
@@ -286,7 +312,7 @@ async function detailDokladu(id) {
   const vse = await doklady.all();
   const uzStornovan = vse.some(x => x.storno === d.id);
   const m = modal(`<h3>Doklad ${d.id} <span class="stav ${c}">${t}</span></h3>
-    <div class="nahled">${uctenkaNaHtml(radkyUctenky(d, N.firma))}</div>
+    <div class="nahled">${uctenkaNaHtml(radkyUctenky(d, N.firma, qrImg))}</div>
     ${d.eet.zprava ? `<p class="info">${esc(d.eet.zprava)}</p>` : ''}
     <p class="info">Pokusů o odeslání: ${d.eet.pokusy}${d.eet.posledniPokus ? ', naposledy ' + casText(d.eet.posledniPokus) : ''}</p>
     <div class="radek-tl">
@@ -385,6 +411,17 @@ async function kresliNastaveni() {
     <label>Adresa (více řádků)<textarea data-f="adresa" rows="2">${esc(f.adresa)}</textarea></label>
     <div class="dva"><label>IČO<input data-f="ico" inputmode="numeric" value="${esc(f.ico)}"></label>
     <label>Telefon<input data-f="telefon" value="${esc(f.telefon)}"></label></div>
+    <label>Číslo účtu<input data-f="ucet" placeholder="např. 123456789/0100" value="${esc(f.ucet)}"></label>
+    <div class="qr-nast">
+      ${f.qr ? `<img src="${esc(f.qr)}" alt="QR kód">` : '<div class="qr-prazdny">QR</div>'}
+      <div>
+        <b>QR kód pro platbu</b>
+        <small>Obrázek nebo snímek QR kódu z bankovnictví. Tiskne se na účtenku a ukáže se při platbě „QR / převod“.</small>
+        <div class="radek-tl vlevo"><label class="tl sede">${f.qr ? 'Změnit' : 'Vložit QR kód'}<input type="file" id="qr-soubor" accept="image/*" hidden></label>
+        ${f.qr ? '<button class="tl cervene" id="qr-smazat">Odebrat</button>' : ''}</div>
+      </div>
+    </div>
+    <label class="prep"><input type="checkbox" data-q="jenPrevod" ${f.qrJenPrevod ? 'checked' : ''}> Tisknout QR jen u platby QR / převodem</label>
     <label>Patička účtenky<textarea data-f="paticka" rows="2">${esc(f.paticka)}</textarea></label>
   </section>
 
@@ -460,6 +497,13 @@ function navazNastaveni() {
     } else if (t.dataset.e === 'overovaciRezim') N.eet.overovaciRezim = t.checked;
     else if (t.dataset.t === 'zpusob') { N.tisk.zpusob = t.value; await ulozNastaveni(); return kresliNastaveni(); }
     else if (t.dataset.t === 'automaticky') N.tisk.automaticky = t.checked;
+    else if (t.dataset.q === 'jenPrevod') N.firma.qrJenPrevod = t.checked;
+    else if (t.id === 'qr-soubor') {
+      const s = t.files[0]; if (!s) return;
+      try { N.firma.qr = await zpracujQr(s); await ulozNastaveni(); await nactiQr(); toast('QR kód uložen', 'ok'); kresliNastaveni(); }
+      catch (err) { toast(err.message, 'chyba'); }
+      return;
+    }
     else return;
     await ulozNastaveni(); aktualizujStavEet();
   };
@@ -468,6 +512,8 @@ function navazNastaveni() {
     if (b.dataset.del) { N.cenik.splice(+b.dataset.del, 1); await ulozNastaveni(); kresliNastaveni(); }
     if (b.dataset.up && +b.dataset.up > 0) { const i = +b.dataset.up; [N.cenik[i - 1], N.cenik[i]] = [N.cenik[i], N.cenik[i - 1]]; await ulozNastaveni(); kresliNastaveni(); }
   };
+  const qs = $('#qr-smazat');
+  if (qs) qs.onclick = async () => { if (await potvrd('Odebrat QR kód?')) { N.firma.qr = ''; await ulozNastaveni(); await nactiQr(); kresliNastaveni(); } };
   $('#cen-pridat').onclick = async () => { N.cenik.push({ nazev: 'Nová služba', cena: 0 }); await ulozNastaveni(); kresliNastaveni(); };
 
   $('#cert-nahrat').onclick = async () => {
@@ -537,9 +583,10 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.2.0';
+const VERZE = '1.3.0';
 async function start() {
   await nactiNastaveni();
+  await nactiQr();
   navazPokladnu();
   $('nav').onclick = e => { const b = e.target.closest('button'); if (b) prepni(b.dataset.tab); };
   $('#dokl-den').onchange = kresliDoklady;

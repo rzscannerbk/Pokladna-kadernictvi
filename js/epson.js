@@ -33,6 +33,25 @@ function radek(l, r) {
 }
 
 // Převod řádků účtenky (z uctenka.js) na ePOS-Print XML.
+// Obrázek (QR kód) → ePOS <image> s 1bitovým rastrem.
+function obrazekNaEpos(img, sirka) {
+  if (!img || !img.naturalWidth) return '';
+  const w = Math.ceil(sirka / 8) * 8;
+  const h = Math.round(img.naturalHeight * w / img.naturalWidth);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(img, 0, 0, w, h);
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const bajty = new Uint8Array(w / 8 * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2] < 140) bajty[y * w / 8 + (x >> 3)] |= 0x80 >> (x & 7);
+  }
+  let bin = ''; for (const b of bajty) bin += String.fromCharCode(b);
+  return `<text align="center"/><image width="${w}" height="${h}" color="color_1" mode="mono">${btoa(bin)}</image>` + tx('\n');
+}
+
 export function radkyNaEpos(R) {
   let out = '';
   for (const r of R) {
@@ -41,6 +60,7 @@ export function radkyNaEpos(R) {
     if (r.typ === 'text') out += tx(zalom(cist(r.text)) + '\n', { ...st, align: r.align || 'left' });
     else if (r.typ === 'lr') out += tx(radek(cist(r.l), cist(r.r)), st);
     else if (r.typ === 'cara') out += tx('-'.repeat(COLS) + '\n');
+    else if (r.typ === 'obrazek') out += obrazekNaEpos(r.img, r.sirka);
     else if (r.typ === 'mezera' && r.h >= 8) out += tx('\n');
   }
   return out + '<feed unit="130"/>'; // posun papíru k odtržení (tiskárna nemá ořez)

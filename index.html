@@ -90,6 +90,16 @@ h3 .stav{vertical-align:middle;margin-left:6px}
 .toast.ok{background:var(--zel)}.toast.varovani{background:var(--ora)}.toast.chyba{background:var(--cer)}
 #tisk-oblast{display:none}
 
+#qr-platba{display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:10px}
+#qr-platba[hidden]{display:none}
+#qr-platba img{width:150px;height:150px;object-fit:contain;image-rendering:pixelated;background:#fff;border:1px solid var(--cara);border-radius:8px;padding:4px}
+.qr-castka{font-weight:600;font-size:14px;color:var(--sede)}
+.qr-nast{display:flex;gap:14px;align-items:flex-start;margin:4px 0 10px}
+.qr-nast img,.qr-prazdny{width:110px;height:110px;flex:none;border:1px solid var(--cara);border-radius:10px;object-fit:contain;background:#fff;image-rendering:pixelated}
+.qr-prazdny{display:grid;place-items:center;color:#c8bfd3;font-weight:700;font-size:24px;border-style:dashed}
+.qr-nast b,.qr-nast small{display:block}.qr-nast small{color:var(--sede);margin-top:2px}
+.qr-nast .radek-tl{margin-top:8px}
+.radek-tl label.tl{margin:0;font-size:16px;color:var(--txt)}
 #kosik-lista,#kosik-hlava{display:none}
 /* ---------- Mobilní telefon ---------- */
 @media (max-width:760px){
@@ -148,6 +158,7 @@ h3 .stav{vertical-align:middle;margin-left:6px}
       <div class="kos-pata">
         <div class="celk"><span>Celkem</span><b id="celkem">0 Kč</b></div>
         <div id="platby"><button data-p="hotove">Hotově</button><button data-p="karta">Kartou</button><button data-p="qr">QR / převod</button></div>
+        <div id="qr-platba" hidden><img alt="QR kód pro platbu"><span class="qr-castka"></span></div>
         <div id="hotovost">
           <div class="r"><input id="prijato" type="text" inputmode="decimal" placeholder="Přijato od zákazníka"><span id="vraceno"></span></div>
           <div id="rychle"><button data-v="presne">Přesně</button><button data-v="500">500</button><button data-v="1000">1 000</button><button data-v="2000">2 000</button></div>
