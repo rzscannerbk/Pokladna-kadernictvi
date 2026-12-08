@@ -552,11 +552,11 @@ function navazNastaveni() {
     try {
       const info = await EET.importujCertifikat(new Uint8Array(await f.arrayBuffer()), $('#cert-heslo').value);
       toast('Certifikát nahrán: ' + (info.eic || info.subject), 'ok');
-      kresliNastaveni();
+      kresliNastaveni(); aktualizujStavEet(); zpracujFrontu();
     } catch (err) { toast(err.message, 'chyba'); }
   };
   const sm = $('#cert-smazat');
-  if (sm) sm.onclick = async () => { if (await potvrd('Odebrat pokladní certifikát z tabletu?')) { await EET.smazCertifikat(); kresliNastaveni(); } };
+  if (sm) sm.onclick = async () => { if (await potvrd('Odebrat pokladní certifikát z tabletu?')) { await EET.smazCertifikat(); kresliNastaveni(); aktualizujStavEet(); } };
 
   $('#eet-test').onclick = async () => {
     const b = $('#eet-test'); b.disabled = true; b.textContent = 'Testuji…';
@@ -613,7 +613,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.5.2';
+const VERZE = '1.5.3';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
