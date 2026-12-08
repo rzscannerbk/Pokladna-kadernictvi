@@ -473,7 +473,7 @@ async function kresliNastaveni() {
     <div class="radek-tl vlevo"><button class="tl" id="zaloha-stahnout">Stáhnout zálohu</button>
     <label class="tl sede">Obnovit ze zálohy<input type="file" id="zaloha-obnovit" accept=".json" hidden></label></div>
   </section>
-  <p class="verze">Pokladna Kadeřnictví · verze ${VERZE}</p>`;
+  <p class="verze">Pokladna RG · verze ${VERZE}</p>`;
   navazNastaveni();
 }
 
@@ -583,7 +583,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.3.0';
+const VERZE = '1.4.0';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
