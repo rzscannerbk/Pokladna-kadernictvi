@@ -613,7 +613,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.5.1';
+const VERZE = '1.5.2';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
