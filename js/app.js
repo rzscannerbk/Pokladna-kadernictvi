@@ -1,6 +1,7 @@
 import { kv, doklady, dalsiCislo } from './db.js';
 import * as EET from './eet.js';
 import * as TISK from './printer.js';
+import * as EPSON from './epson.js';
 import { radkyUctenky, uctenkaNaCanvas, uctenkaNaHtml, kc, nazevPlatby, casText } from './uctenka.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -18,7 +19,7 @@ const VYCHOZI = {
     { nazev: 'Úprava vousů', cena: 150 }, { nazev: 'Regenerace vlasů', cena: 200 },
   ],
   eet: { prostredi: 'playground', idJednotky: '1', idPokl: 'TABLET1', overovaciRezim: false },
-  tisk: { zpusob: 'bluetooth', automaticky: true },
+  tisk: { zpusob: 'bluetooth', automaticky: true, epsonIp: EPSON.VYCHOZI_IP },
 };
 let N; // aktuální nastavení
 async function nactiNastaveni() {
@@ -220,6 +221,11 @@ async function tiskniDoklad(d) {
   await tiskniRadky(R);
 }
 async function tiskniRadky(R) {
+  if (N.tisk.zpusob === 'epson') {
+    const r = await EPSON.tiskni(N.tisk.epsonIp, R);
+    if (!r.ok) toast(r.msg, 'chyba');
+    return;
+  }
   if (N.tisk.zpusob === 'bluetooth' && TISK.podporovano()) {
     try { await TISK.tiskniCanvas(uctenkaNaCanvas(R)); return; }
     catch (e) { toast('Tisk přes Bluetooth selhal: ' + e.message, 'chyba'); }
@@ -411,10 +417,18 @@ async function kresliNastaveni() {
   <section><h3>Tiskárna</h3>
     <label>Způsob tisku<select data-t="zpusob">
       <option value="bluetooth" ${N.tisk.zpusob === 'bluetooth' ? 'selected' : ''}>Bluetooth termotiskárna 58 mm</option>
+      <option value="epson" ${N.tisk.zpusob === 'epson' ? 'selected' : ''}>Epson TM-P20II přes Wi-Fi (i iPhone)</option>
       <option value="system" ${N.tisk.zpusob === 'system' ? 'selected' : ''}>Systémový tisk Androidu</option></select></label>
     <label class="prep"><input type="checkbox" data-t="automaticky" ${N.tisk.automaticky ? 'checked' : ''}> Tisknout účtenku automaticky po zaplacení</label>
+    ${N.tisk.zpusob === 'epson' ? `
+    <label>IP adresa tiskárny<input data-t="epsonIp" inputmode="decimal" value="${esc(N.tisk.epsonIp)}"></label>
+    <p class="info">1) Připoj zařízení na Wi-Fi tiskárny „DIRECT-TM-P20II-…“. 2) Jednou otevři v prohlížeči
+      <a href="https://${esc(N.tisk.epsonIp)}/" target="_blank" rel="noopener">https://${esc(N.tisk.epsonIp)}</a> a potvrď varování o certifikátu.
+      3) Dej Otestovat. Chrome na Androidu se může zeptat na přístup k zařízením v místní síti – povol.</p>
+    <div class="radek-tl vlevo"><button class="tl" id="epson-test">Otestovat</button><button class="tl sede" id="tisk-test">Zkušební tisk</button></div>
+    ` : `
     <p class="info">${TISK.podporovano() ? (TISK.pripojeno() ? 'Připojeno: ' + esc(TISK.nazev()) : 'Tiskárna není připojena.') : 'Tento prohlížeč neumí Bluetooth – použijte Chrome na Androidu.'}</p>
-    <div class="radek-tl vlevo"><button class="tl" id="tisk-pripojit">Vybrat tiskárnu</button><button class="tl sede" id="tisk-test">Zkušební tisk</button></div>
+    <div class="radek-tl vlevo"><button class="tl" id="tisk-pripojit">Vybrat tiskárnu</button><button class="tl sede" id="tisk-test">Zkušební tisk</button></div>`}
   </section>
 
   <section><h3>Záloha dat</h3>
@@ -433,6 +447,7 @@ function navazNastaveni() {
     if (t.dataset.f) N.firma[t.dataset.f] = t.value;
     else if (t.dataset.cn) N.cenik[+t.dataset.cn].nazev = t.value;
     else if (t.dataset.cc) { const c = cislo(t.value); if (c >= 0) N.cenik[+t.dataset.cc].cena = c; }
+    else if (t.dataset.t === 'epsonIp') N.tisk.epsonIp = t.value.trim();
     else if (t.dataset.e === 'idJednotky' || t.dataset.e === 'idPokl') N.eet[t.dataset.e] = t.value.trim();
     else return;
     ulozNastaveni();
@@ -443,7 +458,7 @@ function navazNastaveni() {
       if (t.value === 'produkce' && !(await potvrd('Přepnout na OSTRÝ provoz? Tržby se budou skutečně evidovat u finanční správy.'))) { t.value = 'playground'; return; }
       N.eet.prostredi = t.value;
     } else if (t.dataset.e === 'overovaciRezim') N.eet.overovaciRezim = t.checked;
-    else if (t.dataset.t === 'zpusob') N.tisk.zpusob = t.value;
+    else if (t.dataset.t === 'zpusob') { N.tisk.zpusob = t.value; await ulozNastaveni(); return kresliNastaveni(); }
     else if (t.dataset.t === 'automaticky') N.tisk.automaticky = t.checked;
     else return;
     await ulozNastaveni(); aktualizujStavEet();
@@ -478,7 +493,15 @@ function navazNastaveni() {
     else toast('Test selhal: ' + (r.zprava || r.stav), 'chyba');
   };
 
-  $('#tisk-pripojit').onclick = async () => {
+  const et = $('#epson-test');
+  if (et) et.onclick = async () => {
+    et.disabled = true; et.textContent = 'Zkouším…';
+    const r = await EPSON.test(N.tisk.epsonIp);
+    et.disabled = false; et.textContent = 'Otestovat';
+    toast(r.ok ? (r.msg === '✓ Vytištěno' ? '✓ Tiskárna odpověděla, spojení funguje' : r.msg) : r.msg, r.ok ? 'ok' : 'chyba');
+  };
+  const tp = $('#tisk-pripojit');
+  if (tp) tp.onclick = async () => {
     if (!TISK.podporovano()) return toast('Bluetooth není v tomto prohlížeči dostupný.', 'chyba');
     try { toast('Připojeno: ' + await TISK.vyberTiskarnu(), 'ok'); kresliNastaveni(); }
     catch (e) { if (e.name !== 'NotFoundError') toast('Připojení selhalo: ' + e.message, 'chyba'); }
@@ -514,7 +537,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.1.0';
+const VERZE = '1.2.0';
 async function start() {
   await nactiNastaveni();
   navazPokladnu();
