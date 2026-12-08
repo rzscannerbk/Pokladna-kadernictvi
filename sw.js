@@ -1,5 +1,5 @@
 // Service worker – pokladna funguje i bez internetu (EET se pak dopošle).
-const CACHE = 'pokladna-v1.4.0';
+const CACHE = 'pokladna-v1.4.1';
 const SOUBORY = [
   "./",
   "index.html",
@@ -56,13 +56,30 @@ const SOUBORY = [
   "vendor/eet/types/verifier.js",
 ];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SOUBORY)).then(() => self.skipWaiting()));
+  // cache: 'reload' = stáhnout ze serveru, ne z mezipaměti prohlížeče (GitHub Pages drží soubory 10 min)
+  e.waitUntil(caches.open(CACHE)
+    .then(c => c.addAll(SOUBORY.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim()));
 });
+// Nejdřív síť (vždy aktuální verze), bez internetu nebo při pomalé síti uložená kopie.
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // EET a vše ostatní jde přímo do sítě
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request)));
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // EET, tiskárna atd. jdou přímo
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const zCache = () => cache.match(e.request, { ignoreSearch: true });
+    try {
+      const sit = fetch(e.request, { cache: 'no-cache' }).then(r => {
+        if (r.ok) cache.put(e.request, r.clone());
+        return r;
+      });
+      const limit = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000));
+      return await Promise.race([sit, limit]);
+    } catch (err) {
+      return (await zCache()) || fetch(e.request);
+    }
+  })());
 });

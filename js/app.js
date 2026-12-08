@@ -583,7 +583,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.4.0';
+const VERZE = '1.4.1';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
@@ -600,7 +600,18 @@ async function start() {
   window.addEventListener('online', zpracujFrontu);
   setInterval(zpracujFrontu, 60000);
   setTimeout(zpracujFrontu, 3000);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  if ('serviceWorker' in navigator) {
+    // Nová verze se po instalaci načte sama (jednou), bez ručního zavírání.
+    const mel = !!navigator.serviceWorker.controller;
+    let obnoveno = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (mel && !obnoveno) { obnoveno = true; location.reload(); }
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then(r => r && r.update());
+    });
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 }
 async function kresliDokladyVse() {
