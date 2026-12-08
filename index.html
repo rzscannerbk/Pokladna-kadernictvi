@@ -90,7 +90,43 @@ h3 .stav{vertical-align:middle;margin-left:6px}
 .toast.ok{background:var(--zel)}.toast.varovani{background:var(--ora)}.toast.chyba{background:var(--cer)}
 #tisk-oblast{display:none}
 
-@media (max-width:760px){#v-pokladna{grid-template-columns:1fr;grid-template-rows:1fr auto}#kosik{border-left:0;border-top:1px solid var(--cara);max-height:60vh}.karty{grid-template-columns:1fr 1fr}.dva{grid-template-columns:1fr}}
+#kosik-lista,#kosik-hlava{display:none}
+/* ---------- Mobilní telefon ---------- */
+@media (max-width:760px){
+  header{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))}
+  header h1{font-size:16px}
+  #v-pokladna{display:block;height:100%}
+  #sluzby{height:100%;grid-template-columns:repeat(2,1fr);gap:8px;padding:10px 10px 86px}
+  .sluzba{min-height:74px;padding:12px 10px}
+  .sluzba span{font-size:15px}.sluzba b{font-size:16px}
+  #kosik-lista{display:flex;position:absolute;left:10px;right:10px;bottom:10px;z-index:20;align-items:center;gap:10px;border:0;border-radius:14px;
+    background:var(--akc);color:#fff;font:inherit;padding:14px 16px;box-shadow:0 6px 18px rgba(80,30,160,.35)}
+  #kosik-lista[hidden]{display:none}
+  #kosik-lista .pocet{background:#fff;color:var(--akc2);border-radius:99px;min-width:28px;height:28px;display:grid;place-items:center;font-weight:700;font-size:14px}
+  #kosik-lista .txt{flex:1;text-align:left;font-weight:600}
+  #kosik-lista .suma{font-weight:700;font-size:18px}
+  #kosik{position:absolute;inset:0;z-index:30;border:0;transform:translateY(105%);transition:transform .22s ease-out}
+  #v-pokladna.kosik-otevren #kosik{transform:none}
+  #kosik-hlava{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--cara)}
+  #kosik-hlava button{border:0;background:#ece6f2;border-radius:10px;padding:9px 14px;font:inherit;font-weight:600}
+  #kosik-hlava b{flex:1;text-align:right;font-size:15px;color:var(--sede)}
+  #kosik-polozky{padding:4px 12px}
+  .polozka{grid-template-columns:1fr auto 84px;gap:6px}
+  .kos-pata{padding:10px 12px 12px}
+  .celk b{font-size:26px}
+  #zaplatit{font-size:18px;padding:14px}
+  .obsah{padding:10px}
+  .lista{flex-wrap:wrap}.lista input{max-width:none;flex:1}
+  .dokl{grid-template-columns:1fr auto;gap:4px 10px;padding:10px 12px}
+  .dokl .stav{grid-column:2;justify-self:end}
+  .karty{grid-template-columns:1fr 1fr;gap:8px}.karta b{font-size:18px}
+  .dva{grid-template-columns:1fr;gap:0}
+  .cen-r{grid-template-columns:1fr 78px 36px 36px}
+  section{padding:12px}
+  .modal{padding:16px;border-radius:16px}
+  .radek-tl .tl{flex:1;padding:12px 10px}
+  #toasty{bottom:80px}
+}
 @media print{
   @page{size:58mm auto;margin:2mm}
   body>*:not(#tisk-oblast){display:none!important}
@@ -105,7 +141,9 @@ h3 .stav{vertical-align:middle;margin-left:6px}
 <main>
   <div id="v-pokladna" class="pohled">
     <div id="sluzby"></div>
+    <button id="kosik-lista" hidden><span class="pocet">0</span><span class="txt">Košík</span><span class="suma">0 Kč</span></button>
     <aside id="kosik">
+      <div id="kosik-hlava"><button id="kosik-zpet">← Ceník</button><b>Košík</b></div>
       <div id="kosik-polozky"></div>
       <div class="kos-pata">
         <div class="celk"><span>Celkem</span><b id="celkem">0 Kč</b></div>

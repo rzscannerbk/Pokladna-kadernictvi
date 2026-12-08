@@ -88,6 +88,7 @@ function kresliPokladnu() {
 function pridej(nazev, cena) {
   const ex = kosik.find(p => p.nazev === nazev && p.cena === cena);
   if (ex) ex.mnozstvi++; else kosik.push({ nazev, cena, mnozstvi: 1 });
+  if (navigator.vibrate) navigator.vibrate(15);
   kresliKosik();
 }
 const soucet = () => Math.round(kosik.reduce((a, p) => a + p.cena * p.mnozstvi, 0) * 100) / 100;
@@ -101,6 +102,12 @@ function kresliKosik() {
       <div class="pc">${kc(p.cena * p.mnozstvi)}</div>
     </div>`).join('') : '<p class="prazdne">Klepněte na službu vlevo.</p>';
   $('#celkem').textContent = kc(soucet());
+  // Mobilní lišta košíku
+  const ks = kosik.reduce((a, p) => a + p.mnozstvi, 0);
+  $('#kosik-lista').hidden = !kosik.length;
+  $('.pocet', $('#kosik-lista')).textContent = ks;
+  $('.suma', $('#kosik-lista')).textContent = kc(soucet());
+  if (!kosik.length) otevriKosik(false);
   $$('#platby button').forEach(b => b.classList.toggle('akt', b.dataset.p === platba));
   $('#hotovost').hidden = platba !== 'hotove';
   aktualizujVraceni();
@@ -113,7 +120,13 @@ function aktualizujVraceni() {
   $('#vraceno').className = v < 0 ? 'chybi' : '';
 }
 
+function otevriKosik(ano) {
+  $('#v-pokladna').classList.toggle('kosik-otevren', ano);
+}
+
 function navazPokladnu() {
+  $('#kosik-lista').onclick = () => otevriKosik(true);
+  $('#kosik-zpet').onclick = () => otevriKosik(false);
   $('#sluzby').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.vlastni !== undefined) {
@@ -501,7 +514,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.0.0';
+const VERZE = '1.1.0';
 async function start() {
   await nactiNastaveni();
   navazPokladnu();
