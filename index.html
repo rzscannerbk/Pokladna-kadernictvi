@@ -16,7 +16,7 @@
   --zel:#1f9d55;--ora:#e08a00;--cer:#d64545;--r:14px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body{display:flex;flex-direction:column;overflow:hidden}
+body{display:flex;flex-direction:column;overflow:hidden;position:fixed;inset:0} /* přes celou obrazovku i v PWA na iPhonu */
 header{display:flex;align-items:center;gap:12px;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));background:#2b2235;color:#fff}
 header h1{font-size:18px;margin:0;flex:1;font-weight:650;letter-spacing:.2px;line-height:1.15;min-width:0}
 header h1 .k{font-weight:500;opacity:.85}
@@ -24,7 +24,7 @@ header .znacka{height:34px;width:auto;flex:none}
 button{color:inherit}
 main{flex:1;overflow:auto;position:relative}
 .pohled[hidden]{display:none!important}
-nav{display:flex;background:#fff;border-top:1px solid var(--cara)}
+nav{display:flex;background:#fff;border-top:1px solid var(--cara);padding-bottom:max(2px,calc(env(safe-area-inset-bottom) - 22px))}
 nav button{flex:1;border:0;background:none;padding:8px 4px 6px;font:inherit;font-size:13px;color:var(--sede);display:flex;flex-direction:column;align-items:center;gap:2px}
 nav button svg{width:24px;height:24px}
 nav button.akt{color:var(--akc)}
