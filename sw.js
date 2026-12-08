@@ -1,10 +1,11 @@
 // Service worker – pokladna funguje i bez internetu (EET se pak dopošle).
-const CACHE = 'pokladna-v1.5.3';
+const CACHE = 'pokladna-v1.6.0';
 const SOUBORY = [
   "./",
   "index.html",
   "manifest.webmanifest",
   "icons/icon-192.png",
+  "logo/logo-tisk.png",
   "icons/maskable-192.png",
   "icons/maskable-512.png",
   "icons/apple-touch-icon.png",

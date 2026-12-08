@@ -10,7 +10,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': 
 
 // ---------------- Výchozí nastavení ----------------
 const VYCHOZI = {
-  firma: { nazev: 'Kadeřnictví', adresa: '', ico: '', telefon: '', ucet: '', qr: '', qrJenPrevod: false, paticka: 'Děkujeme a těšíme se na Vás!' },
+  firma: { nazev: 'Kadeřnictví', adresa: '', ico: '', telefon: '', ucet: '', qr: '', qrJenPrevod: false, logoNaUctence: true, paticka: 'Děkujeme a těšíme se na Vás!' },
   cenik: [
     { nazev: 'Dámský střih', cena: 450 }, { nazev: 'Pánský střih', cena: 250 },
     { nazev: 'Dětský střih', cena: 180 }, { nazev: 'Mytí + foukaná', cena: 300 },
@@ -35,6 +35,10 @@ const ulozNastaveni = () => kv.set('nastaveni', N);
 
 // QR kód z nastavení jako načtený obrázek (pro tisk i zobrazení)
 let qrImg = null;
+// Černobílé logo pro hlavičku účtenky
+const logoImg = new Image();
+logoImg.src = 'logo/logo-tisk.png';
+const obrazky = () => ({ qr: qrImg, logo: logoImg.complete && logoImg.naturalWidth ? logoImg : null });
 function nactiQr() {
   qrImg = null;
   if (!N.firma.qr) return Promise.resolve();
@@ -273,7 +277,7 @@ async function zaplatit() {
 }
 
 async function tiskniDoklad(d) {
-  const R = radkyUctenky(d, N.firma, qrImg);
+  const R = radkyUctenky(d, N.firma, obrazky());
   await tiskniRadky(R);
 }
 async function tiskniRadky(R) {
@@ -342,7 +346,7 @@ async function detailDokladu(id) {
   const vse = await doklady.all();
   const uzStornovan = vse.some(x => x.storno === d.id);
   const m = modal(`<h3>Doklad ${d.id} <span class="stav ${c}">${t}</span></h3>
-    <div class="nahled">${uctenkaNaHtml(radkyUctenky(d, N.firma, qrImg))}</div>
+    <div class="nahled">${uctenkaNaHtml(radkyUctenky(d, N.firma, obrazky()))}</div>
     ${d.eet.zprava ? `<p class="info">${esc(d.eet.zprava)}</p>` : ''}
     <p class="info">Pokusů o odeslání: ${d.eet.pokusy}${d.eet.posledniPokus ? ', naposledy ' + casText(d.eet.posledniPokus) : ''}</p>
     <div class="radek-tl">
@@ -441,6 +445,7 @@ async function kresliNastaveni() {
     <label>Adresa (více řádků)<textarea data-f="adresa" rows="2">${esc(f.adresa)}</textarea></label>
     <div class="dva"><label>IČO<input data-f="ico" inputmode="numeric" value="${esc(f.ico)}"></label>
     <label>Telefon<input data-f="telefon" value="${esc(f.telefon)}"></label></div>
+    <label class="prep"><input type="checkbox" data-q="logo" ${f.logoNaUctence !== false ? 'checked' : ''}> Logo RG v hlavičce účtenky (název se rozdělí: „Kadeřnictví“ nahoře, zbytek velkým písmem)</label>
     <label>Číslo účtu<input data-f="ucet" placeholder="např. 123456789/0100" value="${esc(f.ucet)}"></label>
     <div class="qr-nast">
       ${f.qr ? `<img src="${esc(f.qr)}" alt="QR kód">` : '<div class="qr-prazdny">QR</div>'}
@@ -528,6 +533,7 @@ function navazNastaveni() {
     else if (t.dataset.t === 'zpusob') { N.tisk.zpusob = t.value; await ulozNastaveni(); return kresliNastaveni(); }
     else if (t.dataset.t === 'automaticky') N.tisk.automaticky = t.checked;
     else if (t.dataset.q === 'jenPrevod') N.firma.qrJenPrevod = t.checked;
+    else if (t.dataset.q === 'logo') N.firma.logoNaUctence = t.checked;
     else if (t.id === 'qr-soubor') {
       const s = t.files[0]; if (!s) return;
       try { N.firma.qr = await zpracujQr(s); await ulozNastaveni(); await nactiQr(); toast('QR kód uložen', 'ok'); kresliNastaveni(); }
@@ -613,7 +619,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.5.3';
+const VERZE = '1.6.0';
 async function start() {
   await nactiNastaveni();
   await nactiQr();

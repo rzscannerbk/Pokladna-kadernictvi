@@ -1,5 +1,6 @@
 // Tisk na Epson TM-P20II přes Wi-Fi Direct (ePOS-Print XML, HTTPS POST).
 // Postup ověřený v RZ Scanneru a Rodinném nákupu – bez SDK a bez další aplikace.
+import { hlavickaCanvas } from './uctenka.js';
 export const VYCHOZI_IP = '172.16.10.1';
 const COLS = 32;
 
@@ -35,9 +36,10 @@ function radek(l, r) {
 // Převod řádků účtenky (z uctenka.js) na ePOS-Print XML.
 // Obrázek (QR kód) → ePOS <image> s 1bitovým rastrem.
 function obrazekNaEpos(img, sirka) {
-  if (!img || !img.naturalWidth) return '';
+  const iw = img && (img.naturalWidth || img.width), ih = img && (img.naturalHeight || img.height);
+  if (!iw) return '';
   const w = Math.ceil(sirka / 8) * 8;
-  const h = Math.round(img.naturalHeight * w / img.naturalWidth);
+  const h = Math.round(ih * w / iw);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
@@ -61,6 +63,7 @@ export function radkyNaEpos(R) {
     else if (r.typ === 'lr') out += tx(radek(cist(r.l), cist(r.r)), st);
     else if (r.typ === 'cara') out += tx('-'.repeat(COLS) + '\n');
     else if (r.typ === 'obrazek') out += obrazekNaEpos(r.img, r.sirka);
+    else if (r.typ === 'hlavicka') out += obrazekNaEpos(hlavickaCanvas(r.img, r.maly, r.velky, 384), 384);
     else if (r.typ === 'mezera' && r.h >= 8) out += tx('\n');
   }
   return out + '<feed unit="130"/>'; // posun papíru k odtržení (tiskárna nemá ořez)

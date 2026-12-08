@@ -11,14 +11,55 @@ export function casText(iso) {
 }
 
 // Obsah účtenky jako seznam řádků (společné pro obě varianty).
-export function radkyUctenky(d, f, qrImg = null) {
+// Rozdělení názvu na malý horní řádek a velký spodní („Kadeřnictví“ / „Radka Grénarová“)
+export function rozdelNazev(nazev) {
+  const m = String(nazev || '').trim().match(/^(Kadeřnictví|Kadeřnice|Holičství|Salon|Studio)\s+(.+)$/i);
+  return m ? { maly: m[1].toUpperCase(), velky: m[2] } : { maly: '', velky: String(nazev || '').trim() };
+}
+
+// Hlavička účtenky: logo vlevo, vpravo dva řádky textu (vykreslí se jako obrázek → stejně na všech tiskárnách)
+export function hlavickaCanvas(logo, maly, velky, W = SIRKA_PX) {
+  const LH = 76, lw = logo && logo.naturalWidth ? Math.round(logo.naturalWidth * LH / logo.naturalHeight) : 0;
+  const mer = document.createElement('canvas').getContext('2d');
+  let vs = 32, ms = 19;
+  const sirkaTextu = () => {
+    mer.font = `bold ${vs}px ${FONT}`; const a = mer.measureText(velky).width;
+    mer.font = `${ms}px ${FONT}`; const b = mer.measureText(maly).width + maly.length * 1.5;
+    return Math.max(a, b);
+  };
+  const MEZERA = 14;
+  while (lw + MEZERA + sirkaTextu() > W - 8 && vs > 18) { vs -= 1; ms = Math.max(14, Math.round(vs * 0.6)); }
+  const tw = sirkaTextu(), celk = lw + (lw ? MEZERA : 0) + tw;
+  const c = document.createElement('canvas'); c.width = W; c.height = LH + 8;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, c.height);
+  let x = Math.max(4, (W - celk) / 2);
+  if (lw) { ctx.drawImage(logo, x, 4, lw, LH); x += lw + MEZERA; }
+  ctx.fillStyle = '#000'; ctx.textBaseline = 'alphabetic';
+  const stred = 4 + LH / 2;
+  if (maly) {
+    ctx.font = `${ms}px ${FONT}`;
+    let xx = x; for (const ch of maly) { ctx.fillText(ch, xx, stred - 6); xx += ctx.measureText(ch).width + 1.5; }
+    ctx.font = `bold ${vs}px ${FONT}`; ctx.fillText(velky, x, stred + vs * 0.85);
+  } else {
+    ctx.font = `bold ${vs}px ${FONT}`; ctx.fillText(velky, x, stred + vs * 0.35);
+  }
+  return c;
+}
+
+export function radkyUctenky(d, f, obr = {}) {
+  const qrImg = obr.qr || null, logoImg = obr.logo || null;
   const R = [];
   const t = (text, o = {}) => R.push({ typ: 'text', text, ...o });
   const lr = (l, r, o = {}) => R.push({ typ: 'lr', l, r, ...o });
   const cara = () => R.push({ typ: 'cara' });
   const mezera = (h = 8) => R.push({ typ: 'mezera', h });
 
-  t(f.nazev || 'Kadeřnictví', { align: 'center', size: 30, bold: true });
+  if (logoImg && f.logoNaUctence !== false) {
+    const { maly, velky } = rozdelNazev(f.nazev || 'Kadeřnictví');
+    R.push({ typ: 'hlavicka', img: logoImg, maly, velky });
+    R.push({ typ: 'mezera', h: 6 });
+  } else t(f.nazev || 'Kadeřnictví', { align: 'center', size: 30, bold: true });
   (f.adresa || '').split('\n').filter(Boolean).forEach(r => t(r, { align: 'center' }));
   if (f.ico) t('IČO: ' + f.ico, { align: 'center' });
   if (f.telefon) t('Tel.: ' + f.telefon, { align: 'center' });
@@ -100,6 +141,10 @@ export function uctenkaNaCanvas(R) {
     } else if (r.typ === 'lr') {
       plan.push({ ...r, size, lh }); h += lh;
     } else if (r.typ === 'cara') { plan.push(r); h += 14; }
+    else if (r.typ === 'hlavicka') {
+      const hc = hlavickaCanvas(r.img, r.maly, r.velky, W);
+      plan.push({ ...r, hc }); h += hc.height;
+    }
     else if (r.typ === 'obrazek') {
       const ih = r.img && r.img.naturalWidth ? Math.round(r.img.naturalHeight * r.sirka / r.img.naturalWidth) : 0;
       plan.push({ ...r, ih }); h += ih + 8;
@@ -127,6 +172,8 @@ export function uctenkaNaCanvas(R) {
       ctx.fillText(r.r, W - M - rw, y); y += r.lh;
     } else if (r.typ === 'cara') {
       ctx.fillRect(M, y + 6, W - 2 * M, 2); y += 14;
+    } else if (r.typ === 'hlavicka') {
+      ctx.drawImage(r.hc, 0, y); y += r.hc.height;
     } else if (r.typ === 'obrazek') {
       if (r.ih) { ctx.imageSmoothingEnabled = false; ctx.drawImage(r.img, (W - r.sirka) / 2, y + 4, r.sirka, r.ih); }
       y += r.ih + 8;
@@ -143,6 +190,7 @@ export function uctenkaNaHtml(R) {
     if (r.typ === 'text') return `<div style="${st}text-align:${r.align || 'left'};${r.wrap ? 'word-break:break-all;' : ''}">${esc(r.text)}</div>`;
     if (r.typ === 'lr') return `<div style="${st}display:flex;justify-content:space-between;gap:8px"><span>${esc(r.l)}</span><span>${esc(r.r)}</span></div>`;
     if (r.typ === 'cara') return '<hr>';
+    if (r.typ === 'hlavicka') return `<img src="${hlavickaCanvas(r.img, r.maly, r.velky).toDataURL()}" alt="${esc(r.maly + ' ' + r.velky)}" style="width:100%;display:block">`;
     if (r.typ === 'obrazek') return `<div style="text-align:center;margin:4px 0"><img src="${esc(r.src)}" alt="QR" style="width:32mm;image-rendering:pixelated"></div>`;
     return `<div style="height:${r.h / 2}px"></div>`;
   }).join('');
