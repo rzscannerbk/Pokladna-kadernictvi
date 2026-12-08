@@ -6,6 +6,13 @@ import { radkyUctenky, uctenkaNaCanvas, uctenkaNaHtml, kc, nazevPlatby, casText 
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// Cena na displeji: celé koruny jako „180,-“, jinak „123,50“
+const cena = n => {
+  const r = Math.round(n * 100) / 100;
+  return Number.isInteger(r)
+    ? r.toLocaleString('cs-CZ').replace(/\u00a0/g, ' ') + ',-'
+    : r.toLocaleString('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\u00a0/g, ' ');
+};
 const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
 // ---------------- Výchozí nastavení ----------------
@@ -105,7 +112,7 @@ let platba = 'hotove';
 
 function kresliPokladnu() {
   $('#sluzby').innerHTML = N.cenik.map((s, i) =>
-    `<button class="sluzba" data-i="${i}"><span>${esc(s.nazev)}</span><b>${kc(s.cena)}</b></button>`).join('')
+    `<button class="sluzba" data-i="${i}"><span>${esc(s.nazev)}</span><b>${cena(s.cena)}</b></button>`).join('')
     + `<button class="sluzba vlastni" data-vlastni><span>+ Vlastní položka</span><b>zadat cenu</b></button>`;
   kresliKosik();
 }
@@ -118,18 +125,19 @@ function animujDoKosiku(zdroj, nazev) {
   const cil = mobil ? $('.pocet', lista) : $('#celkem');
   if (!cil) return;
   const a = zdroj.getBoundingClientRect(), c = cil.getBoundingClientRect();
-  const st = document.createElement('div');
-  st.className = 'letici'; st.textContent = nazev;
+  // kopie dlaždice přesně na jejím místě
+  const st = zdroj.cloneNode(true);
+  st.removeAttribute('data-i'); st.removeAttribute('data-vlastni');
+  st.classList.add('letici');
+  Object.assign(st.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' });
   document.body.append(st);
-  const w = st.offsetWidth, h = st.offsetHeight;
-  const x0 = a.left + a.width / 2 - w / 2, y0 = a.top + a.height / 2 - h / 2;
-  const dx = c.left + c.width / 2 - w / 2 - x0, dy = c.top + c.height / 2 - h / 2 - y0;
-  st.style.left = x0 + 'px'; st.style.top = y0 + 'px';
+  const dx = (c.left + c.width / 2) - (a.left + a.width / 2);
+  const dy = (c.top + c.height / 2) - (a.top + a.height / 2);
   const anim = st.animate([
-    { transform: 'translate(0,0) scale(1)', opacity: 1 },
-    { transform: `translate(${dx * 0.12}px,-34px) scale(1.06)`, opacity: 1, offset: 0.22, easing: 'cubic-bezier(.55,0,1,.45)' },
-    { transform: `translate(${dx}px,${dy}px) scale(.3)`, opacity: .85 },
-  ], { duration: 620, easing: 'ease-out', fill: 'forwards' });
+    { transform: 'translate(0,0) scale(1)', opacity: 1, offset: 0, easing: 'cubic-bezier(.2,.8,.3,1.2)' },
+    { transform: 'translate(0,-8px) scale(1.18)', opacity: 1, offset: 0.3, easing: 'cubic-bezier(.55,0,1,.6)' },
+    { transform: `translate(${dx}px,${dy}px) scale(.12)`, opacity: .7, offset: 1 },
+  ], { duration: 800, fill: 'forwards' });
   anim.onfinish = () => {
     st.remove();
     const pulz = mobil ? lista : $('#kosik');
@@ -150,16 +158,16 @@ function kresliKosik() {
   const el = $('#kosik-polozky');
   el.innerHTML = kosik.length ? kosik.map((p, i) => `
     <div class="polozka">
-      <div class="pn" data-cena="${i}"><b>${esc(p.nazev)}</b><small>${kc(p.cena)} / ks · upravit cenu</small></div>
+      <div class="pn" data-cena="${i}"><b>${esc(p.nazev)}</b><small>${cena(p.cena)} / ks · upravit cenu</small></div>
       <div class="mn"><button data-minus="${i}">−</button><span>${p.mnozstvi}</span><button data-plus="${i}">+</button></div>
-      <div class="pc">${kc(p.cena * p.mnozstvi)}</div>
+      <div class="pc">${cena(p.cena * p.mnozstvi)}</div>
     </div>`).join('') : '<p class="prazdne">Klepněte na službu vlevo.</p>';
-  $('#celkem').textContent = kc(soucet());
+  $('#celkem').textContent = cena(soucet());
   // Mobilní lišta košíku
   const ks = kosik.reduce((a, p) => a + p.mnozstvi, 0);
   $('#kosik-lista').hidden = !kosik.length;
   $('.pocet', $('#kosik-lista')).textContent = ks;
-  $('.suma', $('#kosik-lista')).textContent = kc(soucet());
+  $('.suma', $('#kosik-lista')).textContent = cena(soucet());
   if (!kosik.length) otevriKosik(false);
   $$('#platby button').forEach(b => b.classList.toggle('akt', b.dataset.p === platba));
   $('#hotovost').hidden = platba !== 'hotove';
@@ -167,7 +175,7 @@ function kresliKosik() {
   qp.hidden = !(platba === 'qr' && N.firma.qr && kosik.length);
   if (!qp.hidden) {
     $('img', qp).src = N.firma.qr;
-    $('.qr-castka', qp).textContent = kc(soucet()) + (N.firma.ucet ? ' · ' + N.firma.ucet : '');
+    $('.qr-castka', qp).textContent = cena(soucet()) + (N.firma.ucet ? ' · ' + N.firma.ucet : '');
   }
   aktualizujVraceni();
   $('#zaplatit').disabled = !kosik.length;
@@ -175,7 +183,7 @@ function kresliKosik() {
 function aktualizujVraceni() {
   const p = cislo($('#prijato').value);
   const v = p - soucet();
-  $('#vraceno').textContent = isFinite(v) && p > 0 ? (v >= 0 ? 'Vrátit: ' + kc(v) : 'Chybí: ' + kc(-v)) : '';
+  $('#vraceno').textContent = isFinite(v) && p > 0 ? (v >= 0 ? 'Vrátit: ' + cena(v) : 'Chybí: ' + cena(-v)) : '';
   $('#vraceno').className = v < 0 ? 'chybi' : '';
 }
 
@@ -333,7 +341,7 @@ async function kresliDoklady() {
     const [t, c] = STAVY[d.eetStav] || [d.eetStav, 'seda'];
     return `<div class="dokl" data-id="${d.id}">
       <div><b>${d.id}</b><small>${casText(d.cas)} · ${nazevPlatby(d.platba)}${d.storno ? ' · STORNO' : ''}</small></div>
-      <div class="dc ${d.celkem < 0 ? 'zaporne' : ''}">${kc(d.celkem)}</div>
+      <div class="dc ${d.celkem < 0 ? 'zaporne' : ''}">${cena(d.celkem)}</div>
       <span class="stav ${c}">${t}</span></div>`;
   }).join('') : '<p class="prazdne">Žádné doklady.</p>';
 }
@@ -365,7 +373,7 @@ async function detailDokladu(id) {
   };
   const s = $('[data-storno]', m.el);
   if (s) s.onclick = async () => {
-    if (!(await potvrd(`Opravdu stornovat doklad ${d.id} (${kc(d.celkem)})? Vytvoří se záporný doklad a odešle do EET.`))) return;
+    if (!(await potvrd(`Opravdu stornovat doklad ${d.id} (${cena(d.celkem)})? Vytvoří se záporný doklad a odešle do EET.`))) return;
     m.zavri();
     const nd = await vytvorDoklad({ polozky: d.polozky.map(p => ({ ...p, mnozstvi: -p.mnozstvi })), celkem: -d.celkem, platba: d.platba, storno: d.id });
     toast(`Storno ${nd.id} vytvořeno`, nd.eetStav === 'ok' ? 'ok' : 'varovani');
@@ -399,17 +407,17 @@ async function kresliPrehled() {
   const mesicCelkem = vMesici.reduce((a, d) => a + d.celkem, 0);
   $('#preh-obsah').innerHTML = `
     <div class="karty">
-      <div class="karta"><small>Tržba za den</small><b>${kc(s.celkem)}</b></div>
+      <div class="karta"><small>Tržba za den</small><b>${cena(s.celkem)}</b></div>
       <div class="karta"><small>Počet dokladů</small><b>${s.pocet}</b></div>
-      <div class="karta"><small>Hotově</small><b>${kc(s.hotove)}</b></div>
-      <div class="karta"><small>Kartou</small><b>${kc(s.karta)}</b></div>
-      <div class="karta"><small>QR / převod</small><b>${kc(s.qr)}</b></div>
-      <div class="karta"><small>Tržba za měsíc</small><b>${kc(mesicCelkem)}</b></div>
+      <div class="karta"><small>Hotově</small><b>${cena(s.hotove)}</b></div>
+      <div class="karta"><small>Kartou</small><b>${cena(s.karta)}</b></div>
+      <div class="karta"><small>QR / převod</small><b>${cena(s.qr)}</b></div>
+      <div class="karta"><small>Tržba za měsíc</small><b>${cena(mesicCelkem)}</b></div>
     </div>
     ${s.cekaEet ? `<p class="info varovani">${s.cekaEet} doklad(ů) z tohoto dne není potvrzeno v EET.</p>` : ''}
     <h3>Služby</h3>
     <table class="tab">${Object.entries(s.sluzby).sort((a, b) => b[1].kc - a[1].kc).map(([n, v]) =>
-      `<tr><td>${esc(n)}</td><td>${v.ks}×</td><td>${kc(v.kc)}</td></tr>`).join('') || '<tr><td>Žádné tržby</td></tr>'}</table>`;
+      `<tr><td>${esc(n)}</td><td>${v.ks}×</td><td>${cena(v.kc)}</td></tr>`).join('') || '<tr><td>Žádné tržby</td></tr>'}</table>`;
 }
 async function tiskUzaverky() {
   const den = $('#preh-den').value || dnes();
@@ -619,7 +627,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.6.1';
+const VERZE = '1.7.0';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
@@ -657,7 +665,7 @@ async function kresliDokladyVse() {
   $('#dokl-seznam').innerHTML = tmp.map(d => {
     const [t, c] = STAVY[d.eetStav] || [d.eetStav, 'seda'];
     return `<div class="dokl" data-id="${d.id}"><div><b>${d.id}</b><small>${casText(d.cas)} · ${nazevPlatby(d.platba)}${d.storno ? ' · STORNO' : ''}</small></div>
-      <div class="dc ${d.celkem < 0 ? 'zaporne' : ''}">${kc(d.celkem)}</div><span class="stav ${c}">${t}</span></div>`;
+      <div class="dc ${d.celkem < 0 ? 'zaporne' : ''}">${cena(d.celkem)}</div><span class="stav ${c}">${t}</span></div>`;
   }).join('') || '<p class="prazdne">Žádné doklady.</p>';
 }
 start();
