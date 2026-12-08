@@ -1,0 +1,533 @@
+import { kv, doklady, dalsiCislo } from './db.js';
+import * as EET from './eet.js';
+import * as TISK from './printer.js';
+import { radkyUctenky, uctenkaNaCanvas, uctenkaNaHtml, kc, nazevPlatby, casText } from './uctenka.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+// ---------------- Výchozí nastavení ----------------
+const VYCHOZI = {
+  firma: { nazev: 'Kadeřnictví', adresa: '', ico: '', telefon: '', paticka: 'Děkujeme a těšíme se na Vás!' },
+  cenik: [
+    { nazev: 'Dámský střih', cena: 450 }, { nazev: 'Pánský střih', cena: 250 },
+    { nazev: 'Dětský střih', cena: 180 }, { nazev: 'Mytí + foukaná', cena: 300 },
+    { nazev: 'Barvení', cena: 900 }, { nazev: 'Melír', cena: 1200 },
+    { nazev: 'Trvalá', cena: 1100 }, { nazev: 'Společenský účes', cena: 600 },
+    { nazev: 'Úprava vousů', cena: 150 }, { nazev: 'Regenerace vlasů', cena: 200 },
+  ],
+  eet: { prostredi: 'playground', idJednotky: '1', idPokl: 'TABLET1', overovaciRezim: false },
+  tisk: { zpusob: 'bluetooth', automaticky: true },
+};
+let N; // aktuální nastavení
+async function nactiNastaveni() {
+  const s = (await kv.get('nastaveni')) || {};
+  N = {
+    firma: { ...VYCHOZI.firma, ...s.firma },
+    cenik: s.cenik || VYCHOZI.cenik,
+    eet: { ...VYCHOZI.eet, ...s.eet },
+    tisk: { ...VYCHOZI.tisk, ...s.tisk },
+  };
+}
+const ulozNastaveni = () => kv.set('nastaveni', N);
+
+// ---------------- Pomocné UI ----------------
+function toast(text, typ = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + typ; el.textContent = text;
+  $('#toasty').append(el);
+  setTimeout(() => el.remove(), typ === 'chyba' ? 6000 : 3000);
+}
+function modal(html, { tridy = '' } = {}) {
+  const w = document.createElement('div');
+  w.className = 'modal-bg';
+  w.innerHTML = `<div class="modal ${tridy}">${html}</div>`;
+  w.addEventListener('click', e => { if (e.target === w) w.remove(); });
+  document.body.append(w);
+  return { el: w, zavri: () => w.remove() };
+}
+function zeptej(nadpis, hodnota = '', typ = 'text') {
+  return new Promise(res => {
+    const m = modal(`<h3>${esc(nadpis)}</h3><input class="vstup" type="${typ}" inputmode="${typ === 'number' ? 'decimal' : 'text'}" value="${esc(hodnota)}">
+      <div class="radek-tl"><button class="tl sede" data-n>Zrušit</button><button class="tl" data-ok>OK</button></div>`);
+    const i = $('input', m.el); i.focus(); i.select();
+    const ok = () => { m.zavri(); res(i.value); };
+    $('[data-ok]', m.el).onclick = ok;
+    i.onkeydown = e => { if (e.key === 'Enter') ok(); };
+    $('[data-n]', m.el).onclick = () => { m.zavri(); res(null); };
+  });
+}
+function potvrd(text) {
+  return new Promise(res => {
+    const m = modal(`<p>${esc(text)}</p><div class="radek-tl"><button class="tl sede" data-n>Ne</button><button class="tl" data-a>Ano</button></div>`);
+    $('[data-a]', m.el).onclick = () => { m.zavri(); res(true); };
+    $('[data-n]', m.el).onclick = () => { m.zavri(); res(false); };
+  });
+}
+const cislo = v => { const n = parseFloat(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : NaN; };
+
+// ---------------- Navigace ----------------
+function prepni(tab) {
+  $$('.pohled').forEach(p => p.hidden = p.id !== 'v-' + tab);
+  $$('nav button').forEach(b => b.classList.toggle('akt', b.dataset.tab === tab));
+  ({ pokladna: kresliPokladnu, doklady: kresliDoklady, prehled: kresliPrehled, nastaveni: kresliNastaveni })[tab]();
+}
+
+// ================= POKLADNA =================
+let kosik = [];
+let platba = 'hotove';
+
+function kresliPokladnu() {
+  $('#sluzby').innerHTML = N.cenik.map((s, i) =>
+    `<button class="sluzba" data-i="${i}"><span>${esc(s.nazev)}</span><b>${kc(s.cena)}</b></button>`).join('')
+    + `<button class="sluzba vlastni" data-vlastni><span>+ Vlastní položka</span><b>zadat cenu</b></button>`;
+  kresliKosik();
+}
+
+function pridej(nazev, cena) {
+  const ex = kosik.find(p => p.nazev === nazev && p.cena === cena);
+  if (ex) ex.mnozstvi++; else kosik.push({ nazev, cena, mnozstvi: 1 });
+  kresliKosik();
+}
+const soucet = () => Math.round(kosik.reduce((a, p) => a + p.cena * p.mnozstvi, 0) * 100) / 100;
+
+function kresliKosik() {
+  const el = $('#kosik-polozky');
+  el.innerHTML = kosik.length ? kosik.map((p, i) => `
+    <div class="polozka">
+      <div class="pn" data-cena="${i}"><b>${esc(p.nazev)}</b><small>${kc(p.cena)} / ks · upravit cenu</small></div>
+      <div class="mn"><button data-minus="${i}">−</button><span>${p.mnozstvi}</span><button data-plus="${i}">+</button></div>
+      <div class="pc">${kc(p.cena * p.mnozstvi)}</div>
+    </div>`).join('') : '<p class="prazdne">Klepněte na službu vlevo.</p>';
+  $('#celkem').textContent = kc(soucet());
+  $$('#platby button').forEach(b => b.classList.toggle('akt', b.dataset.p === platba));
+  $('#hotovost').hidden = platba !== 'hotove';
+  aktualizujVraceni();
+  $('#zaplatit').disabled = !kosik.length;
+}
+function aktualizujVraceni() {
+  const p = cislo($('#prijato').value);
+  const v = p - soucet();
+  $('#vraceno').textContent = isFinite(v) && p > 0 ? (v >= 0 ? 'Vrátit: ' + kc(v) : 'Chybí: ' + kc(-v)) : '';
+  $('#vraceno').className = v < 0 ? 'chybi' : '';
+}
+
+function navazPokladnu() {
+  $('#sluzby').onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.vlastni !== undefined) {
+      const n = await zeptej('Název položky', 'Služba'); if (!n) return;
+      const c = cislo(await zeptej('Cena v Kč', '', 'number'));
+      if (!(c > 0)) return toast('Neplatná cena', 'chyba');
+      pridej(n.trim(), c);
+    } else {
+      const s = N.cenik[+b.dataset.i]; pridej(s.nazev, s.cena);
+    }
+  };
+  $('#kosik-polozky').onclick = async e => {
+    const t = e.target.closest('[data-plus],[data-minus],[data-cena]'); if (!t) return;
+    if (t.dataset.plus) kosik[+t.dataset.plus].mnozstvi++;
+    else if (t.dataset.minus) { const p = kosik[+t.dataset.minus]; if (--p.mnozstvi <= 0) kosik.splice(+t.dataset.minus, 1); }
+    else {
+      const p = kosik[+t.dataset.cena];
+      const c = cislo(await zeptej('Cena za kus – ' + p.nazev, p.cena, 'number'));
+      if (c >= 0) p.cena = Math.round(c * 100) / 100;
+    }
+    kresliKosik();
+  };
+  $('#platby').onclick = e => { const b = e.target.closest('button'); if (b) { platba = b.dataset.p; kresliKosik(); } };
+  $('#prijato').oninput = aktualizujVraceni;
+  $('#rychle').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $('#prijato').value = b.dataset.v === 'presne' ? soucet() : b.dataset.v;
+    aktualizujVraceni();
+  };
+  $('#vyprazdnit').onclick = () => { kosik = []; $('#prijato').value = ''; kresliKosik(); };
+  $('#zaplatit').onclick = zaplatit;
+}
+
+// ---------------- Vytvoření dokladu + EET + tisk ----------------
+async function vytvorDoklad({ polozky, celkem, platba, prijato = null, storno = null }) {
+  const ted = new Date();
+  const rok = ted.getFullYear();
+  const n = await dalsiCislo(rok);
+  const d = {
+    id: `${rok}-${String(n).padStart(6, '0')}`,
+    cas: ted.toISOString(),
+    datTrzby: EET.eetCas(ted),
+    polozky, celkem, platba, prijato, storno,
+    eetStav: 'ceka', // ceka | ok | chyba | nedostupne | overeno
+    eet: { prostredi: N.eet.prostredi, idJednotky: N.eet.idJednotky, idPokl: N.eet.idPokl, pok: null, pokusy: 0, zprava: '' },
+  };
+  await doklady.put(d);
+  await evidujDoklad(d, 3000);
+  return d;
+}
+
+async function evidujDoklad(d, timeoutMs = 10000) {
+  if (d.eetStav === 'ok') return d;
+  const nast = { ...N.eet, prostredi: d.eet.prostredi, idJednotky: d.eet.idJednotky, idPokl: d.eet.idPokl };
+  const r = await EET.odesliTrzbu(d, nast, { prvniZaslani: d.eet.pokusy === 0, timeoutMs });
+  if (!r.neodeslano) d.eet.pokusy++; // dokud zpráva neodešla, platí stále „první zaslání“
+  d.eet.posledniPokus = new Date().toISOString();
+  d.eet.zprava = r.zprava || (r.varovani && r.varovani.length ? 'Varování: ' + r.varovani.join('; ') : '');
+  if (r.stav === 'ok') { d.eetStav = 'ok'; d.eet.pok = r.pok; d.eet.test = r.test; }
+  else if (r.stav === 'overeno') { d.eetStav = 'overeno'; }
+  else d.eetStav = r.stav;
+  await doklady.put(d);
+  aktualizujStavEet();
+  return d;
+}
+
+async function zaplatit() {
+  if (!kosik.length) return;
+  const celkem = soucet();
+  const prijato = platba === 'hotove' ? (cislo($('#prijato').value) || null) : null;
+  if (prijato != null && prijato < celkem) return toast('Přijatá částka je nižší než celkem.', 'chyba');
+  const tl = $('#zaplatit'); tl.disabled = true; tl.textContent = 'Eviduji…';
+  try {
+    const d = await vytvorDoklad({ polozky: kosik.map(p => ({ ...p })), celkem, platba, prijato });
+    kosik = []; $('#prijato').value = '';
+    kresliKosik();
+    if (d.eetStav === 'ok') toast(`Doklad ${d.id} zaevidován ✓`, 'ok');
+    else if (d.eetStav === 'overeno') toast(`Doklad ${d.id} – ověřovací režim (neevidováno)`, 'varovani');
+    else if (d.eetStav === 'nedostupne') toast(`Doklad ${d.id} uložen, EET se odešle dodatečně`, 'varovani');
+    else toast(`EET odmítlo doklad ${d.id}: ${d.eet.zprava}`, 'chyba');
+    if (N.tisk.automaticky) await tiskniDoklad(d);
+  } catch (e) {
+    toast('Chyba: ' + e.message, 'chyba');
+  } finally {
+    tl.textContent = 'Zaplatit'; tl.disabled = !kosik.length;
+  }
+}
+
+async function tiskniDoklad(d) {
+  const R = radkyUctenky(d, N.firma);
+  await tiskniRadky(R);
+}
+async function tiskniRadky(R) {
+  if (N.tisk.zpusob === 'bluetooth' && TISK.podporovano()) {
+    try { await TISK.tiskniCanvas(uctenkaNaCanvas(R)); return; }
+    catch (e) { toast('Tisk přes Bluetooth selhal: ' + e.message, 'chyba'); }
+  }
+  // Systémový tisk (Android tisková služba / PDF)
+  $('#tisk-oblast').innerHTML = uctenkaNaHtml(R);
+  window.print();
+}
+
+// ---------------- Fronta EET (dodatečné odeslání) ----------------
+let frontaBezi = false;
+async function zpracujFrontu() {
+  if (frontaBezi || !navigator.onLine) return;
+  frontaBezi = true;
+  try {
+    const cekajici = (await doklady.all()).filter(d => d.eetStav === 'ceka' || d.eetStav === 'nedostupne');
+    for (const d of cekajici) {
+      const r = await evidujDoklad(d);
+      if (r.eetStav === 'nedostupne') break; // server pořád nedostupný → zkusit později
+    }
+  } finally { frontaBezi = false; aktualizujStavEet(); }
+}
+async function aktualizujStavEet() {
+  const vse = await doklady.all();
+  const cekaji = vse.filter(d => d.eetStav === 'ceka' || d.eetStav === 'nedostupne');
+  const chyby = vse.filter(d => d.eetStav === 'chyba');
+  const el = $('#eet-stav');
+  const nejstarsi = cekaji.reduce((m, d) => Math.min(m, Date.parse(d.cas)), Infinity);
+  const hodin = (Date.now() - nejstarsi) / 36e5;
+  if (!(await EET.nactiCertifikat())) { el.className = 'stav cervena'; el.textContent = 'EET: chybí certifikát'; }
+  else if (chyby.length) { el.className = 'stav cervena'; el.textContent = `EET: ${chyby.length} odmítnuto`; }
+  else if (cekaji.length) {
+    el.className = 'stav ' + (hodin > 36 ? 'cervena' : 'oranzova');
+    el.textContent = `EET: ${cekaji.length} čeká` + (hodin > 36 ? ' – lhůta 48 h!' : '');
+  } else { el.className = 'stav zelena'; el.textContent = N.eet.prostredi === 'produkce' ? 'EET OK' : 'EET TEST'; }
+}
+
+// ================= DOKLADY =================
+const STAVY = { ok: ['✓ EET', 'zelena'], ceka: ['čeká', 'oranzova'], nedostupne: ['čeká', 'oranzova'], chyba: ['odmítnuto', 'cervena'], overeno: ['ověřeno', 'seda'] };
+async function kresliDoklady() {
+  const den = $('#dokl-den').value || dnes();
+  $('#dokl-den').value = den;
+  const seznam = (await doklady.all()).filter(d => den === 'vse' || lokalniDen(d.cas) === den).sort((a, b) => b.cas.localeCompare(a.cas));
+  $('#dokl-seznam').innerHTML = seznam.length ? seznam.map(d => {
+    const [t, c] = STAVY[d.eetStav] || [d.eetStav, 'seda'];
+    return `<div class="dokl" data-id="${d.id}">
+      <div><b>${d.id}</b><small>${casText(d.cas)} · ${nazevPlatby(d.platba)}${d.storno ? ' · STORNO' : ''}</small></div>
+      <div class="dc ${d.celkem < 0 ? 'zaporne' : ''}">${kc(d.celkem)}</div>
+      <span class="stav ${c}">${t}</span></div>`;
+  }).join('') : '<p class="prazdne">Žádné doklady.</p>';
+}
+const dnes = () => lokalniDen(new Date().toISOString());
+function lokalniDen(iso) { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+async function detailDokladu(id) {
+  const d = await doklady.get(id);
+  const [t, c] = STAVY[d.eetStav] || [d.eetStav, 'seda'];
+  const vse = await doklady.all();
+  const uzStornovan = vse.some(x => x.storno === d.id);
+  const m = modal(`<h3>Doklad ${d.id} <span class="stav ${c}">${t}</span></h3>
+    <div class="nahled">${uctenkaNaHtml(radkyUctenky(d, N.firma))}</div>
+    ${d.eet.zprava ? `<p class="info">${esc(d.eet.zprava)}</p>` : ''}
+    <p class="info">Pokusů o odeslání: ${d.eet.pokusy}${d.eet.posledniPokus ? ', naposledy ' + casText(d.eet.posledniPokus) : ''}</p>
+    <div class="radek-tl">
+      <button class="tl sede" data-z>Zavřít</button>
+      ${d.eetStav !== 'ok' ? '<button class="tl" data-eet>Odeslat do EET</button>' : ''}
+      ${!d.storno && !uzStornovan ? '<button class="tl cervene" data-storno>Storno</button>' : ''}
+      <button class="tl" data-tisk>Tisk</button>
+    </div>`, { tridy: 'siroky' });
+  $('[data-z]', m.el).onclick = m.zavri;
+  $('[data-tisk]', m.el).onclick = () => tiskniDoklad(d);
+  const e = $('[data-eet]', m.el);
+  if (e) e.onclick = async () => {
+    e.disabled = true; e.textContent = 'Odesílám…';
+    await evidujDoklad(d);
+    m.zavri(); kresliDoklady(); detailDokladu(id);
+  };
+  const s = $('[data-storno]', m.el);
+  if (s) s.onclick = async () => {
+    if (!(await potvrd(`Opravdu stornovat doklad ${d.id} (${kc(d.celkem)})? Vytvoří se záporný doklad a odešle do EET.`))) return;
+    m.zavri();
+    const nd = await vytvorDoklad({ polozky: d.polozky.map(p => ({ ...p, mnozstvi: -p.mnozstvi })), celkem: -d.celkem, platba: d.platba, storno: d.id });
+    toast(`Storno ${nd.id} vytvořeno`, nd.eetStav === 'ok' ? 'ok' : 'varovani');
+    if (N.tisk.automaticky) await tiskniDoklad(nd);
+    kresliDoklady();
+  };
+}
+
+// ================= PŘEHLED / UZÁVĚRKA =================
+async function souhrnDne(den) {
+  const seznam = (await doklady.all()).filter(d => lokalniDen(d.cas) === den);
+  const s = { pocet: seznam.length, celkem: 0, hotove: 0, karta: 0, qr: 0, storna: 0, cekaEet: 0 };
+  for (const d of seznam) {
+    s.celkem += d.celkem; s[d.platba] = (s[d.platba] || 0) + d.celkem;
+    if (d.storno) s.storna++;
+    if (d.eetStav !== 'ok') s.cekaEet++;
+  }
+  const sluzby = {};
+  for (const d of seznam) for (const p of d.polozky) {
+    sluzby[p.nazev] = sluzby[p.nazev] || { ks: 0, kc: 0 };
+    sluzby[p.nazev].ks += p.mnozstvi; sluzby[p.nazev].kc += p.cena * p.mnozstvi;
+  }
+  return { ...s, sluzby, seznam };
+}
+async function kresliPrehled() {
+  const den = $('#preh-den').value || dnes();
+  $('#preh-den').value = den;
+  const s = await souhrnDne(den);
+  const mesic = den.slice(0, 7);
+  const vMesici = (await doklady.all()).filter(d => lokalniDen(d.cas).startsWith(mesic));
+  const mesicCelkem = vMesici.reduce((a, d) => a + d.celkem, 0);
+  $('#preh-obsah').innerHTML = `
+    <div class="karty">
+      <div class="karta"><small>Tržba za den</small><b>${kc(s.celkem)}</b></div>
+      <div class="karta"><small>Počet dokladů</small><b>${s.pocet}</b></div>
+      <div class="karta"><small>Hotově</small><b>${kc(s.hotove)}</b></div>
+      <div class="karta"><small>Kartou</small><b>${kc(s.karta)}</b></div>
+      <div class="karta"><small>QR / převod</small><b>${kc(s.qr)}</b></div>
+      <div class="karta"><small>Tržba za měsíc</small><b>${kc(mesicCelkem)}</b></div>
+    </div>
+    ${s.cekaEet ? `<p class="info varovani">${s.cekaEet} doklad(ů) z tohoto dne není potvrzeno v EET.</p>` : ''}
+    <h3>Služby</h3>
+    <table class="tab">${Object.entries(s.sluzby).sort((a, b) => b[1].kc - a[1].kc).map(([n, v]) =>
+      `<tr><td>${esc(n)}</td><td>${v.ks}×</td><td>${kc(v.kc)}</td></tr>`).join('') || '<tr><td>Žádné tržby</td></tr>'}</table>`;
+}
+async function tiskUzaverky() {
+  const den = $('#preh-den').value || dnes();
+  const s = await souhrnDne(den);
+  const R = [];
+  const t = (text, o = {}) => R.push({ typ: 'text', text, ...o });
+  const lr = (l, r, o = {}) => R.push({ typ: 'lr', l, r, ...o });
+  t(N.firma.nazev, { align: 'center', size: 28, bold: true });
+  t('DENNÍ UZÁVĚRKA', { align: 'center', bold: true });
+  t(new Date(den).toLocaleDateString('cs-CZ'), { align: 'center' });
+  R.push({ typ: 'cara' });
+  lr('Počet dokladů', String(s.pocet)); lr('z toho storna', String(s.storna));
+  lr('Hotově', kc(s.hotove)); lr('Kartou', kc(s.karta)); lr('QR / převod', kc(s.qr));
+  R.push({ typ: 'cara' });
+  lr('CELKEM', kc(s.celkem), { bold: true, size: 28 });
+  R.push({ typ: 'cara' });
+  for (const [n, v] of Object.entries(s.sluzby)) lr(n.slice(0, 22), `${v.ks}× ${kc(v.kc)}`, { size: 20 });
+  if (s.cekaEet) { R.push({ typ: 'cara' }); t(`Nepotvrzeno v EET: ${s.cekaEet}`, { bold: true }); }
+  t('Vytištěno ' + casText(new Date().toISOString()), { size: 18 });
+  R.push({ typ: 'mezera', h: 20 });
+  await tiskniRadky(R);
+}
+
+// ================= NASTAVENÍ =================
+async function kresliNastaveni() {
+  const f = N.firma, e = N.eet;
+  const cert = await EET.nactiCertifikat();
+  const ci = cert && cert.info;
+  const expirace = ci ? Math.round((Date.parse(ci.platnyDo) - Date.now()) / 864e5) : null;
+  $('#v-nastaveni').innerHTML = `
+  <section><h3>Provozovna (hlavička účtenky)</h3>
+    <label>Název<input data-f="nazev" value="${esc(f.nazev)}"></label>
+    <label>Adresa (více řádků)<textarea data-f="adresa" rows="2">${esc(f.adresa)}</textarea></label>
+    <div class="dva"><label>IČO<input data-f="ico" inputmode="numeric" value="${esc(f.ico)}"></label>
+    <label>Telefon<input data-f="telefon" value="${esc(f.telefon)}"></label></div>
+    <label>Patička účtenky<textarea data-f="paticka" rows="2">${esc(f.paticka)}</textarea></label>
+  </section>
+
+  <section><h3>Ceník služeb</h3>
+    <div id="cenik-ed">${N.cenik.map((s, i) => `<div class="cen-r">
+      <input data-cn="${i}" value="${esc(s.nazev)}"><input data-cc="${i}" inputmode="decimal" value="${s.cena}">
+      <button class="tl-mini" data-up="${i}">↑</button><button class="tl-mini cervene" data-del="${i}">✕</button></div>`).join('')}</div>
+    <button class="tl sede" id="cen-pridat">+ Přidat službu</button>
+  </section>
+
+  <section><h3>EET 2.0</h3>
+    <label>Prostředí<select data-e="prostredi">
+      <option value="playground" ${e.prostredi !== 'produkce' ? 'selected' : ''}>Testovací (Playground) – nic se neeviduje</option>
+      <option value="produkce" ${e.prostredi === 'produkce' ? 'selected' : ''}>OSTRÝ PROVOZ (produkce)</option></select></label>
+    <div class="dva"><label>Číslo evidenční jednotky (z DIS+)<input data-e="idJednotky" inputmode="numeric" value="${esc(e.idJednotky)}"></label>
+    <label>Označení pokladny<input data-e="idPokl" value="${esc(e.idPokl)}"></label></div>
+    <label class="prep"><input type="checkbox" data-e="overovaciRezim" ${e.overovaciRezim ? 'checked' : ''}> Ověřovací režim (zprávy se jen kontrolují, neevidují)</label>
+    <div class="cert ${ci ? '' : 'chybi'}">
+      ${ci ? `<b>Certifikát: ${esc(ci.eic || '?')}</b><small>${esc(ci.subject)}</small>
+        <small>Platný do ${new Date(ci.platnyDo).toLocaleDateString('cs-CZ')} ${expirace < 30 ? `<span class="stav cervena">za ${expirace} dní vyprší!</span>` : ''}</small>
+        <small>Vydal: ${esc(ci.issuer)}</small>` : '<b>Pokladní certifikát není nahrán</b><small>Vygenerujte ho v DIS+ (MOJE daně → EET) a nahrajte soubor .p12.</small>'}
+    </div>
+    <div class="dva"><label>Soubor certifikátu (.p12)<input type="file" id="cert-soubor" accept=".p12,.pfx,application/x-pkcs12"></label>
+    <label>Heslo k certifikátu<input type="password" id="cert-heslo" autocomplete="off"></label></div>
+    <div class="radek-tl vlevo"><button class="tl" id="cert-nahrat">Nahrát certifikát</button>
+      ${ci ? '<button class="tl cervene" id="cert-smazat">Odebrat</button>' : ''}
+      <button class="tl sede" id="eet-test">Otestovat spojení</button></div>
+  </section>
+
+  <section><h3>Tiskárna</h3>
+    <label>Způsob tisku<select data-t="zpusob">
+      <option value="bluetooth" ${N.tisk.zpusob === 'bluetooth' ? 'selected' : ''}>Bluetooth termotiskárna 58 mm</option>
+      <option value="system" ${N.tisk.zpusob === 'system' ? 'selected' : ''}>Systémový tisk Androidu</option></select></label>
+    <label class="prep"><input type="checkbox" data-t="automaticky" ${N.tisk.automaticky ? 'checked' : ''}> Tisknout účtenku automaticky po zaplacení</label>
+    <p class="info">${TISK.podporovano() ? (TISK.pripojeno() ? 'Připojeno: ' + esc(TISK.nazev()) : 'Tiskárna není připojena.') : 'Tento prohlížeč neumí Bluetooth – použijte Chrome na Androidu.'}</p>
+    <div class="radek-tl vlevo"><button class="tl" id="tisk-pripojit">Vybrat tiskárnu</button><button class="tl sede" id="tisk-test">Zkušební tisk</button></div>
+  </section>
+
+  <section><h3>Záloha dat</h3>
+    <p class="info">Všechna data jsou uložena jen v tomto tabletu. Pravidelně si stáhněte zálohu.</p>
+    <div class="radek-tl vlevo"><button class="tl" id="zaloha-stahnout">Stáhnout zálohu</button>
+    <label class="tl sede">Obnovit ze zálohy<input type="file" id="zaloha-obnovit" accept=".json" hidden></label></div>
+  </section>
+  <p class="verze">Pokladna Kadeřnictví · verze ${VERZE}</p>`;
+  navazNastaveni();
+}
+
+function navazNastaveni() {
+  const root = $('#v-nastaveni');
+  root.oninput = e => {
+    const t = e.target;
+    if (t.dataset.f) N.firma[t.dataset.f] = t.value;
+    else if (t.dataset.cn) N.cenik[+t.dataset.cn].nazev = t.value;
+    else if (t.dataset.cc) { const c = cislo(t.value); if (c >= 0) N.cenik[+t.dataset.cc].cena = c; }
+    else if (t.dataset.e === 'idJednotky' || t.dataset.e === 'idPokl') N.eet[t.dataset.e] = t.value.trim();
+    else return;
+    ulozNastaveni();
+  };
+  root.onchange = async e => {
+    const t = e.target;
+    if (t.dataset.e === 'prostredi') {
+      if (t.value === 'produkce' && !(await potvrd('Přepnout na OSTRÝ provoz? Tržby se budou skutečně evidovat u finanční správy.'))) { t.value = 'playground'; return; }
+      N.eet.prostredi = t.value;
+    } else if (t.dataset.e === 'overovaciRezim') N.eet.overovaciRezim = t.checked;
+    else if (t.dataset.t === 'zpusob') N.tisk.zpusob = t.value;
+    else if (t.dataset.t === 'automaticky') N.tisk.automaticky = t.checked;
+    else return;
+    await ulozNastaveni(); aktualizujStavEet();
+  };
+  root.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.del) { N.cenik.splice(+b.dataset.del, 1); await ulozNastaveni(); kresliNastaveni(); }
+    if (b.dataset.up && +b.dataset.up > 0) { const i = +b.dataset.up; [N.cenik[i - 1], N.cenik[i]] = [N.cenik[i], N.cenik[i - 1]]; await ulozNastaveni(); kresliNastaveni(); }
+  };
+  $('#cen-pridat').onclick = async () => { N.cenik.push({ nazev: 'Nová služba', cena: 0 }); await ulozNastaveni(); kresliNastaveni(); };
+
+  $('#cert-nahrat').onclick = async () => {
+    const f = $('#cert-soubor').files[0];
+    if (!f) return toast('Vyberte soubor .p12', 'chyba');
+    try {
+      const info = await EET.importujCertifikat(new Uint8Array(await f.arrayBuffer()), $('#cert-heslo').value);
+      toast('Certifikát nahrán: ' + (info.eic || info.subject), 'ok');
+      kresliNastaveni();
+    } catch (err) { toast(err.message, 'chyba'); }
+  };
+  const sm = $('#cert-smazat');
+  if (sm) sm.onclick = async () => { if (await potvrd('Odebrat pokladní certifikát z tabletu?')) { await EET.smazCertifikat(); kresliNastaveni(); } };
+
+  $('#eet-test').onclick = async () => {
+    const b = $('#eet-test'); b.disabled = true; b.textContent = 'Testuji…';
+    // Zpráva v ověřovacím režimu – nic se neeviduje.
+    const ted = new Date();
+    const r = await EET.odesliTrzbu({ id: 'TEST-' + ted.getTime(), datTrzby: EET.eetCas(ted), celkem: 1 },
+      { ...N.eet, overovaciRezim: true }, { prvniZaslani: true, timeoutMs: 10000 });
+    b.disabled = false; b.textContent = 'Otestovat spojení';
+    if (r.stav === 'overeno') toast('Spojení s EET funguje, zpráva je v pořádku ✓' + (r.varovani.length ? ' (varování: ' + r.varovani.join('; ') + ')' : ''), 'ok');
+    else toast('Test selhal: ' + (r.zprava || r.stav), 'chyba');
+  };
+
+  $('#tisk-pripojit').onclick = async () => {
+    if (!TISK.podporovano()) return toast('Bluetooth není v tomto prohlížeči dostupný.', 'chyba');
+    try { toast('Připojeno: ' + await TISK.vyberTiskarnu(), 'ok'); kresliNastaveni(); }
+    catch (e) { if (e.name !== 'NotFoundError') toast('Připojení selhalo: ' + e.message, 'chyba'); }
+  };
+  $('#tisk-test').onclick = () => tiskniRadky([
+    { typ: 'text', text: N.firma.nazev, align: 'center', size: 30, bold: true },
+    { typ: 'text', text: 'Zkušební tisk – Příliš žluťoučký kůň úpěl ďábelské ódy.', wrap: true },
+    { typ: 'cara' }, { typ: 'lr', l: 'Celkem', r: kc(123.45), bold: true }, { typ: 'mezera', h: 20 },
+  ]);
+
+  $('#zaloha-stahnout').onclick = async () => {
+    const data = { verze: 1, datum: new Date().toISOString(), nastaveni: N, doklady: await doklady.all(), citace: {} };
+    const rok = new Date().getFullYear();
+    for (const r of [rok - 1, rok, rok + 1]) data.citace[r] = (await kv.get('citac-' + r)) || 0;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = `pokladna-zaloha-${dnes()}.json`; a.click();
+  };
+  $('#zaloha-obnovit').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (!Array.isArray(data.doklady)) throw new Error('Neplatný soubor zálohy');
+      if (!(await potvrd(`Obnovit ${data.doklady.length} dokladů a nastavení ze zálohy? Doklady se stejným číslem se přepíšou.`))) return;
+      for (const d of data.doklady) await doklady.put(d);
+      for (const [r, n] of Object.entries(data.citace || {})) {
+        if (n > ((await kv.get('citac-' + r)) || 0)) await kv.set('citac-' + r, n);
+      }
+      if (data.nastaveni) { N = data.nastaveni; await ulozNastaveni(); }
+      toast('Záloha obnovena', 'ok'); kresliNastaveni(); aktualizujStavEet();
+    } catch (err) { toast('Obnova selhala: ' + err.message, 'chyba'); }
+  };
+}
+
+// ================= START =================
+const VERZE = '1.0.0';
+async function start() {
+  await nactiNastaveni();
+  navazPokladnu();
+  $('nav').onclick = e => { const b = e.target.closest('button'); if (b) prepni(b.dataset.tab); };
+  $('#dokl-den').onchange = kresliDoklady;
+  $('#dokl-vse').onclick = () => { $('#dokl-den').value = ''; $('#dokl-den').dataset.vse = '1'; kresliDokladyVse(); };
+  $('#dokl-seznam').onclick = e => { const r = e.target.closest('.dokl'); if (r) detailDokladu(r.dataset.id); };
+  $('#preh-den').onchange = kresliPrehled;
+  $('#uzaverka').onclick = tiskUzaverky;
+  prepni('pokladna');
+  aktualizujStavEet();
+  TISK.obnovSpojeni();
+  window.addEventListener('online', zpracujFrontu);
+  setInterval(zpracujFrontu, 60000);
+  setTimeout(zpracujFrontu, 3000);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+}
+async function kresliDokladyVse() {
+  const seznam = (await doklady.all()).sort((a, b) => b.cas.localeCompare(a.cas));
+  const den = $('#dokl-den'); den.value = '';
+  const tmp = seznam; // vykreslit vše
+  $('#dokl-seznam').innerHTML = tmp.map(d => {
+    const [t, c] = STAVY[d.eetStav] || [d.eetStav, 'seda'];
+    return `<div class="dokl" data-id="${d.id}"><div><b>${d.id}</b><small>${casText(d.cas)} · ${nazevPlatby(d.platba)}${d.storno ? ' · STORNO' : ''}</small></div>
+      <div class="dc ${d.celkem < 0 ? 'zaporne' : ''}">${kc(d.celkem)}</div><span class="stav ${c}">${t}</span></div>`;
+  }).join('') || '<p class="prazdne">Žádné doklady.</p>';
+}
+start();

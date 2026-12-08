@@ -1,0 +1,137 @@
+// Vykreslení účtenky – do plátna pro termotiskárnu i do HTML pro systémový tisk.
+import { SIRKA_PX } from './printer.js';
+
+export const kc = n => (Math.round(n * 100) / 100).toLocaleString('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' Kč';
+const PLATBY = { hotove: 'Hotově', karta: 'Kartou', qr: 'QR / převodem' };
+export const nazevPlatby = p => PLATBY[p] || p;
+
+export function casText(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('cs-CZ') + ' ' + d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+// Obsah účtenky jako seznam řádků (společné pro obě varianty).
+export function radkyUctenky(d, f) {
+  const R = [];
+  const t = (text, o = {}) => R.push({ typ: 'text', text, ...o });
+  const lr = (l, r, o = {}) => R.push({ typ: 'lr', l, r, ...o });
+  const cara = () => R.push({ typ: 'cara' });
+  const mezera = (h = 8) => R.push({ typ: 'mezera', h });
+
+  t(f.nazev || 'Kadeřnictví', { align: 'center', size: 30, bold: true });
+  (f.adresa || '').split('\n').filter(Boolean).forEach(r => t(r, { align: 'center' }));
+  if (f.ico) t('IČO: ' + f.ico, { align: 'center' });
+  if (f.telefon) t('Tel.: ' + f.telefon, { align: 'center' });
+  t('Neplátce DPH', { align: 'center', size: 18 });
+  cara();
+  if (d.storno) t('STORNO dokladu ' + d.storno, { bold: true, align: 'center' });
+  lr('Doklad č.', d.id);
+  lr('Datum', casText(d.cas));
+  cara();
+  for (const p of d.polozky) {
+    t(p.nazev, { bold: true });
+    lr(`  ${p.mnozstvi} × ${kc(p.cena)}`, kc(p.cena * p.mnozstvi));
+  }
+  cara();
+  lr('CELKEM', kc(d.celkem), { size: 30, bold: true });
+  mezera(4);
+  lr('Platba', nazevPlatby(d.platba));
+  if (d.platba === 'hotove' && d.prijato != null && d.prijato > 0) {
+    lr('Přijato', kc(d.prijato));
+    lr('Vráceno', kc(d.prijato - d.celkem));
+  }
+  cara();
+  t('Evidence tržeb', { bold: true, size: 20 });
+  lr('Provozovna', String(d.eet.idJednotky), { size: 20 });
+  lr('Pokladna', d.eet.idPokl, { size: 20 });
+  if (d.eet.pok) {
+    t('POK:', { size: 20 });
+    t(d.eet.pok, { size: 18, wrap: true });
+  } else {
+    t('Tržba bude zaevidována dodatečně.', { size: 20 });
+  }
+  if (d.eet.prostredi !== 'produkce') t('*** TESTOVACÍ REŽIM ***', { align: 'center', bold: true });
+  if (f.paticka) { mezera(10); f.paticka.split('\n').forEach(r => t(r, { align: 'center' })); }
+  mezera(20);
+  return R;
+}
+
+// ---------- Plátno pro termotiskárnu ----------
+const FONT = '"Roboto", "Noto Sans", Arial, sans-serif';
+function zalom(ctx, text, max) {
+  const slova = String(text).split(' ');
+  const out = [];
+  let rad = '';
+  for (const s of slova) {
+    const zk = rad ? rad + ' ' + s : s;
+    if (ctx.measureText(zk).width <= max) rad = zk;
+    else {
+      if (rad) out.push(rad);
+      // příliš dlouhé slovo (např. POK) rozsekat po znacích
+      let kus = '';
+      for (const ch of s) {
+        if (ctx.measureText(kus + ch).width > max) { out.push(kus); kus = ''; }
+        kus += ch;
+      }
+      rad = kus;
+    }
+  }
+  if (rad) out.push(rad);
+  return out;
+}
+
+export function uctenkaNaCanvas(R) {
+  const W = SIRKA_PX, M = 4;
+  const measure = document.createElement('canvas').getContext('2d');
+  // 1. průchod – výška
+  const plan = [];
+  let h = 6;
+  for (const r of R) {
+    const size = r.size || 22;
+    measure.font = `${r.bold ? 'bold ' : ''}${size}px ${FONT}`;
+    const lh = Math.round(size * 1.3);
+    if (r.typ === 'text') {
+      const lines = zalom(measure, r.text, W - 2 * M);
+      plan.push({ ...r, size, lines, lh }); h += lines.length * lh;
+    } else if (r.typ === 'lr') {
+      plan.push({ ...r, size, lh }); h += lh;
+    } else if (r.typ === 'cara') { plan.push(r); h += 14; }
+    else { plan.push(r); h += r.h; }
+  }
+  const c = document.createElement('canvas');
+  c.width = W; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, h);
+  ctx.fillStyle = '#000'; ctx.textBaseline = 'top';
+  let y = 6;
+  for (const r of plan) {
+    if (r.typ === 'text') {
+      ctx.font = `${r.bold ? 'bold ' : ''}${r.size}px ${FONT}`;
+      for (const l of r.lines) {
+        const w = ctx.measureText(l).width;
+        const x = r.align === 'center' ? (W - w) / 2 : M;
+        ctx.fillText(l, x, y); y += r.lh;
+      }
+    } else if (r.typ === 'lr') {
+      ctx.font = `${r.bold ? 'bold ' : ''}${r.size}px ${FONT}`;
+      const rw = ctx.measureText(r.r).width;
+      ctx.fillText(r.l, M, y);
+      ctx.fillText(r.r, W - M - rw, y); y += r.lh;
+    } else if (r.typ === 'cara') {
+      ctx.fillRect(M, y + 6, W - 2 * M, 2); y += 14;
+    } else y += r.h;
+  }
+  return c;
+}
+
+// ---------- HTML pro systémový tisk (záložní varianta) ----------
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+export function uctenkaNaHtml(R) {
+  return R.map(r => {
+    const st = `font-size:${((r.size || 22) / 22).toFixed(2)}em;${r.bold ? 'font-weight:700;' : ''}`;
+    if (r.typ === 'text') return `<div style="${st}text-align:${r.align || 'left'};${r.wrap ? 'word-break:break-all;' : ''}">${esc(r.text)}</div>`;
+    if (r.typ === 'lr') return `<div style="${st}display:flex;justify-content:space-between;gap:8px"><span>${esc(r.l)}</span><span>${esc(r.r)}</span></div>`;
+    if (r.typ === 'cara') return '<hr>';
+    return `<div style="height:${r.h / 2}px"></div>`;
+  }).join('');
+}

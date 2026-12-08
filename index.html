@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#2b2235">
+<title>Pokladna Kadeřnictví</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root{--bg:#f6f3f8;--panel:#fff;--txt:#231d2b;--sede:#7a7184;--akc:#8a3ffc;--akc2:#6c2bd9;--cara:#e6e0ec;
+  --zel:#1f9d55;--ora:#e08a00;--cer:#d64545;--r:14px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));background:#2b2235;color:#fff}
+header h1{font-size:18px;margin:0;flex:1;font-weight:650;letter-spacing:.2px}
+main{flex:1;overflow:auto;position:relative}
+.pohled[hidden]{display:none!important}
+nav{display:flex;background:#fff;border-top:1px solid var(--cara)}
+nav button{flex:1;border:0;background:none;padding:8px 4px 6px;font:inherit;font-size:13px;color:var(--sede);display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button svg{width:24px;height:24px}
+nav button.akt{color:var(--akc)}
+.stav{font-size:12px;font-weight:650;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.zelena{background:#dff5e8;color:var(--zel)}.oranzova{background:#fff0d6;color:#a86500}.cervena{background:#fde2e2;color:var(--cer)}.seda{background:#eee;color:#666}
+header .stav.zelena{background:#2f7a52;color:#fff}header .stav.oranzova{background:#e08a00;color:#fff}header .stav.cervena{background:var(--cer);color:#fff}
+
+/* Pokladna */
+#v-pokladna{display:grid;grid-template-columns:1fr 380px;height:100%}
+#sluzby{padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;align-content:start;overflow:auto}
+.sluzba{border:0;background:var(--panel);border-radius:var(--r);padding:16px 12px;min-height:96px;font:inherit;text-align:left;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 3px rgba(40,20,60,.08)}
+.sluzba span{font-weight:600}.sluzba b{color:var(--akc2);font-size:18px}
+.sluzba:active{transform:scale(.97);background:#efe6ff}
+.sluzba.vlastni{background:transparent;border:2px dashed #cbbfd9;box-shadow:none}.sluzba.vlastni b{color:var(--sede);font-weight:500;font-size:14px}
+#kosik{background:var(--panel);border-left:1px solid var(--cara);display:flex;flex-direction:column;min-height:0}
+#kosik-polozky{flex:1;overflow:auto;padding:6px 14px}
+.polozka{display:grid;grid-template-columns:1fr auto 92px;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--cara)}
+.pn b{display:block}.pn small{color:var(--sede);font-size:12px}
+.mn{display:flex;align-items:center;gap:6px}.mn button{width:34px;height:34px;border-radius:50%;border:1px solid var(--cara);background:#faf8fc;font-size:20px;line-height:1}
+.mn span{min-width:18px;text-align:center;font-weight:600}
+.pc{text-align:right;font-weight:600}
+.prazdne{color:var(--sede);text-align:center;margin:30px 0}
+.kos-pata{padding:12px 14px 14px;border-top:1px solid var(--cara)}
+.celk{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.celk b{font-size:30px}
+#platby{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+#platby button{border:1.5px solid var(--cara);background:#fff;border-radius:10px;padding:10px 4px;font:inherit;font-weight:600}
+#platby button.akt{border-color:var(--akc);background:#f2eaff;color:var(--akc2)}
+#hotovost{margin-bottom:10px}
+#hotovost .r{display:flex;gap:8px;align-items:center}
+#prijato{flex:1}
+#rychle{display:flex;gap:6px;margin-top:6px}#rychle button{flex:1;border:1px solid var(--cara);background:#faf8fc;border-radius:8px;padding:7px 0;font:inherit;font-size:14px}
+#vraceno{font-weight:700;color:var(--zel);min-width:120px;text-align:right}#vraceno.chybi{color:var(--cer)}
+.akce{display:flex;gap:8px}
+#zaplatit{flex:1;font-size:20px;padding:16px}
+input,select,textarea,.vstup{font:inherit;padding:10px 12px;border:1.5px solid var(--cara);border-radius:10px;background:#fff;width:100%;color:inherit}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--akc)}
+.tl{border:0;background:var(--akc);color:#fff;border-radius:12px;padding:12px 18px;font:inherit;font-weight:650;cursor:pointer;display:inline-block;text-align:center}
+.tl:disabled{opacity:.45}.tl.sede{background:#ece6f2;color:var(--txt)}.tl.cervene{background:var(--cer)}
+.tl-mini{border:0;background:#ece6f2;border-radius:8px;width:40px;font-size:16px}.tl-mini.cervene{background:#fde2e2;color:var(--cer)}
+
+/* Doklady, přehled, nastavení */
+.obsah{max-width:860px;margin:0 auto;padding:16px}
+.lista{display:flex;gap:10px;align-items:center;margin-bottom:12px}.lista input{max-width:200px}
+.dokl{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center;background:var(--panel);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.dokl small{display:block;color:var(--sede);font-size:13px}.dc{font-weight:700}.zaporne{color:var(--cer)}
+.karty{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.karta{background:var(--panel);border-radius:12px;padding:14px}.karta small{color:var(--sede);display:block}.karta b{font-size:22px}
+.tab{width:100%;background:var(--panel);border-radius:12px;border-collapse:collapse}.tab td{padding:9px 12px;border-bottom:1px solid var(--cara)}.tab td:not(:first-child){text-align:right}
+section{background:var(--panel);border-radius:var(--r);padding:16px;margin-bottom:14px}
+section h3{margin:0 0 12px}
+label{display:block;margin-bottom:10px;font-size:14px;color:var(--sede)}label input,label select,label textarea{margin-top:4px;color:var(--txt);font-size:16px}
+label.prep{display:flex;gap:10px;align-items:center;color:var(--txt)}label.prep input{width:auto;margin:0;transform:scale(1.3)}
+.dva{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cen-r{display:grid;grid-template-columns:1fr 110px 40px 40px;gap:6px;margin-bottom:6px}
+.cert{border-radius:10px;padding:12px;background:#eef9f2;margin:8px 0 12px}.cert.chybi{background:#fff4e0}
+.cert b,.cert small{display:block}.cert small{color:var(--sede);margin-top:2px}
+.info{color:var(--sede);font-size:14px}.info.varovani{color:#a86500;font-weight:600}
+.radek-tl{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}.radek-tl.vlevo{justify-content:flex-start}
+.verze{text-align:center;color:var(--sede);font-size:12px}
+h3 .stav{vertical-align:middle;margin-left:6px}
+
+.modal-bg{position:fixed;inset:0;background:rgba(20,10,30,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal{background:#fff;border-radius:18px;padding:20px;width:min(420px,100%);max-height:90vh;overflow:auto}
+.modal.siroky{width:min(520px,100%)}.modal h3{margin-top:0}
+.nahled{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:#fffef8;border:1px solid var(--cara);padding:12px;border-radius:8px;max-width:340px;margin:0 auto}
+.nahled hr{border:0;border-top:1px dashed #999}
+#toasty{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;display:flex;flex-direction:column;gap:8px;z-index:60;width:min(520px,92vw)}
+.toast{background:#2b2235;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.toast.ok{background:var(--zel)}.toast.varovani{background:var(--ora)}.toast.chyba{background:var(--cer)}
+#tisk-oblast{display:none}
+
+@media (max-width:760px){#v-pokladna{grid-template-columns:1fr;grid-template-rows:1fr auto}#kosik{border-left:0;border-top:1px solid var(--cara);max-height:60vh}.karty{grid-template-columns:1fr 1fr}.dva{grid-template-columns:1fr}}
+@media print{
+  @page{size:58mm auto;margin:2mm}
+  body>*:not(#tisk-oblast){display:none!important}
+  #tisk-oblast{display:block;width:54mm;font:9pt/1.3 Arial,sans-serif;color:#000}
+  #tisk-oblast hr{border:0;border-top:1px dashed #000}
+  body{overflow:visible;background:#fff}
+}
+</style>
+</head>
+<body>
+<header><h1>✂ Pokladna Kadeřnictví</h1><span id="eet-stav" class="stav">EET</span></header>
+<main>
+  <div id="v-pokladna" class="pohled">
+    <div id="sluzby"></div>
+    <aside id="kosik">
+      <div id="kosik-polozky"></div>
+      <div class="kos-pata">
+        <div class="celk"><span>Celkem</span><b id="celkem">0 Kč</b></div>
+        <div id="platby"><button data-p="hotove">Hotově</button><button data-p="karta">Kartou</button><button data-p="qr">QR / převod</button></div>
+        <div id="hotovost">
+          <div class="r"><input id="prijato" type="text" inputmode="decimal" placeholder="Přijato od zákazníka"><span id="vraceno"></span></div>
+          <div id="rychle"><button data-v="presne">Přesně</button><button data-v="500">500</button><button data-v="1000">1 000</button><button data-v="2000">2 000</button></div>
+        </div>
+        <div class="akce"><button class="tl sede" id="vyprazdnit">Vymazat</button><button class="tl" id="zaplatit" disabled>Zaplatit</button></div>
+      </div>
+    </aside>
+  </div>
+  <div id="v-doklady" class="pohled obsah" hidden>
+    <div class="lista"><input type="date" id="dokl-den"><button class="tl sede" id="dokl-vse">Všechny</button></div>
+    <div id="dokl-seznam"></div>
+  </div>
+  <div id="v-prehled" class="pohled obsah" hidden>
+    <div class="lista"><input type="date" id="preh-den"><button class="tl" id="uzaverka">Tisk uzávěrky</button></div>
+    <div id="preh-obsah"></div>
+  </div>
+  <div id="v-nastaveni" class="pohled obsah" hidden></div>
+</main>
+<nav>
+  <button data-tab="pokladna"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>Pokladna</button>
+  <button data-tab="doklady"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Doklady</button>
+  <button data-tab="prehled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Přehled</button>
+  <button data-tab="nastaveni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Nastavení</button>
+</nav>
+<div id="toasty"></div>
+<div id="tisk-oblast"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
