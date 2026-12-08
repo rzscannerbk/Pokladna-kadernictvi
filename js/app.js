@@ -106,6 +106,34 @@ function kresliPokladnu() {
   kresliKosik();
 }
 
+// Animace: štítek služby „spadne“ do košíku
+function animujDoKosiku(zdroj, nazev) {
+  if (!zdroj || !zdroj.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const lista = $('#kosik-lista');
+  const mobil = lista && !lista.hidden && getComputedStyle(lista).display !== 'none';
+  const cil = mobil ? $('.pocet', lista) : $('#celkem');
+  if (!cil) return;
+  const a = zdroj.getBoundingClientRect(), c = cil.getBoundingClientRect();
+  const st = document.createElement('div');
+  st.className = 'letici'; st.textContent = nazev;
+  document.body.append(st);
+  const w = st.offsetWidth, h = st.offsetHeight;
+  const x0 = a.left + a.width / 2 - w / 2, y0 = a.top + a.height / 2 - h / 2;
+  const dx = c.left + c.width / 2 - w / 2 - x0, dy = c.top + c.height / 2 - h / 2 - y0;
+  st.style.left = x0 + 'px'; st.style.top = y0 + 'px';
+  const anim = st.animate([
+    { transform: 'translate(0,0) scale(1)', opacity: 1 },
+    { transform: `translate(${dx * 0.12}px,-34px) scale(1.06)`, opacity: 1, offset: 0.22, easing: 'cubic-bezier(.55,0,1,.45)' },
+    { transform: `translate(${dx}px,${dy}px) scale(.3)`, opacity: .85 },
+  ], { duration: 620, easing: 'ease-out', fill: 'forwards' });
+  anim.onfinish = () => {
+    st.remove();
+    const pulz = mobil ? lista : $('#kosik');
+    pulz.animate([{ transform: 'scale(1)' }, { transform: mobil ? 'scale(1.05)' : 'scale(1.01)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+    cil.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
+  };
+}
+
 function pridej(nazev, cena) {
   const ex = kosik.find(p => p.nazev === nazev && p.cena === cena);
   if (ex) ex.mnozstvi++; else kosik.push({ nazev, cena, mnozstvi: 1 });
@@ -161,8 +189,10 @@ function navazPokladnu() {
       const c = cislo(await zeptej('Cena v Kč', '', 'number'));
       if (!(c > 0)) return toast('Neplatná cena', 'chyba');
       pridej(n.trim(), c);
+      animujDoKosiku(b, n.trim());
     } else {
       const s = N.cenik[+b.dataset.i]; pridej(s.nazev, s.cena);
+      animujDoKosiku(b, s.nazev);
     }
   };
   $('#kosik-polozky').onclick = async e => {
@@ -583,7 +613,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.4.2';
+const VERZE = '1.5.0';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
