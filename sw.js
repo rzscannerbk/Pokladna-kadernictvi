@@ -1,5 +1,5 @@
 // Service worker – pokladna funguje i bez internetu (EET se pak dopošle).
-const CACHE = 'pokladna-v1.12.2';
+const CACHE = 'pokladna-v1.13.0';
 const SOUBORY = [
   "./",
   "index.html",
@@ -13,6 +13,7 @@ const SOUBORY = [
   "js/app.js",
   "js/db.js",
   "js/epson.js",
+  "js/cloud.js",
   "js/export.js",
   "js/eet.js",
   "js/printer.js",
@@ -64,11 +65,20 @@ self.addEventListener('install', e => {
     .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE && !n.endsWith('-lib')).map(n => caches.delete(n)))).then(() => self.clients.claim()));
 });
 // Nejdřív síť (vždy aktuální verze), bez internetu nebo při pomalé síti uložená kopie.
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
+  // Knihovny Firebase: z mezipaměti, na pozadí aktualizovat
+  if (e.request.method === 'GET' && url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/')) {
+    e.respondWith(caches.open(CACHE + '-lib').then(async c => {
+      const m = await c.match(e.request);
+      const sit = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => m);
+      return m || sit;
+    }));
+    return;
+  }
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // EET, tiskárna atd. jdou přímo
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

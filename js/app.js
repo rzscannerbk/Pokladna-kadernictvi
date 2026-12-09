@@ -1,4 +1,5 @@
 import { kv, doklady, dalsiCislo } from './db.js';
+import * as CLOUD from './cloud.js';
 import * as EET from './eet.js';
 import * as TISK from './printer.js';
 import * as EPSON from './epson.js';
@@ -39,7 +40,10 @@ async function nactiNastaveni() {
     tisk: { ...VYCHOZI.tisk, ...s.tisk },
   };
 }
-const ulozNastaveni = () => kv.set('nastaveni', N);
+// Společná část nastavení (sdílí se přes cloud); tiskárna a označení pokladny zůstávají v zařízení
+const spolecne = () => ({ firma: N.firma, cenik: N.cenik, eet: { prostredi: N.eet.prostredi, idJednotky: N.eet.idJednotky, overovaciRezim: !!N.eet.overovaciRezim }, upd: N.updSpolecne || 0 });
+const ulozNastaveni = () => { N.updSpolecne = Date.now(); CLOUD.ulozNastaveni(spolecne()); return kv.set('nastaveni', N); };
+let cloudCert = null; // certifikát uložený v cloudu (obnova heslem)
 
 // QR kód z nastavení jako načtený obrázek (pro tisk i zobrazení)
 let qrImg = null;
@@ -309,7 +313,8 @@ function navazPokladnu() {
 async function vytvorDoklad({ polozky, celkem, platba, prijato = null, storno = null }) {
   const ted = new Date();
   const rok = ted.getFullYear();
-  const n = await dalsiCislo(rok);
+  const mx = Math.max(0, ...(await doklady.all()).filter(x => x.eet && x.eet.idPokl === N.eet.idPokl && x.id.startsWith(rok + '-')).map(x => parseInt(x.id.slice(5), 10) || 0));
+  const n = await dalsiCislo(rok, mx + 1);
   const d = {
     id: `${rok}-${String(n).padStart(6, '0')}`,
     cas: ted.toISOString(),
@@ -318,7 +323,7 @@ async function vytvorDoklad({ polozky, celkem, platba, prijato = null, storno = 
     eetStav: 'ceka', // ceka | ok | chyba | nedostupne | overeno
     eet: { prostredi: N.eet.prostredi, idJednotky: N.eet.idJednotky, idPokl: N.eet.idPokl, pok: null, pokusy: 0, zprava: '' },
   };
-  await doklady.put(d);
+  Object.assign(d, await doklady.put(d));
   await evidujDoklad(d, 3000);
   return d;
 }
@@ -333,7 +338,7 @@ async function evidujDoklad(d, timeoutMs = 10000) {
   if (r.stav === 'ok') { d.eetStav = 'ok'; d.eet.pok = r.pok; d.eet.test = r.test; }
   else if (r.stav === 'overeno') { d.eetStav = 'overeno'; }
   else d.eetStav = r.stav;
-  await doklady.put(d);
+  Object.assign(d, await doklady.put(d));
   aktualizujStavEet();
   return d;
 }
@@ -385,7 +390,7 @@ async function zpracujFrontu() {
   if (frontaBezi || !navigator.onLine) return;
   frontaBezi = true;
   try {
-    const cekajici = (await doklady.all()).filter(d => d.eetStav === 'ceka' || d.eetStav === 'nedostupne');
+    const cekajici = (await doklady.all()).filter(d => (d.eetStav === 'ceka' || d.eetStav === 'nedostupne') && d.eet.idPokl === N.eet.idPokl);
     for (const d of cekajici) {
       const r = await evidujDoklad(d);
       if (r.eetStav === 'nedostupne') break; // server pořád nedostupný → zkusit později
@@ -394,8 +399,9 @@ async function zpracujFrontu() {
 }
 async function aktualizujStavEet() {
   const vse = await doklady.all();
-  const cekaji = vse.filter(d => d.eetStav === 'ceka' || d.eetStav === 'nedostupne');
-  const chyby = vse.filter(d => d.eetStav === 'chyba');
+  const vlastni = vse.filter(d => d.eet.idPokl === N.eet.idPokl);
+  const cekaji = vlastni.filter(d => d.eetStav === 'ceka' || d.eetStav === 'nedostupne');
+  const chyby = vlastni.filter(d => d.eetStav === 'chyba');
   const el = $('#eet-stav');
   const nejstarsi = cekaji.reduce((m, d) => Math.min(m, Date.parse(d.cas)), Infinity);
   const hodin = (Date.now() - nejstarsi) / 36e5;
@@ -415,8 +421,8 @@ async function kresliDoklady() {
   const seznam = (await doklady.all()).filter(d => den === 'vse' || lokalniDen(d.cas) === den).sort((a, b) => b.cas.localeCompare(a.cas));
   $('#dokl-seznam').innerHTML = seznam.length ? seznam.map(d => {
     const [t, c] = STAVY[d.eetStav] || [d.eetStav, 'seda'];
-    return `<div class="dokl" data-id="${d.id}">
-      <div><b>${d.id}</b><small>${casText(d.cas)} · ${nazevPlatby(d.platba)}${d.storno ? ' · STORNO' : ''}</small></div>
+    return `<div class="dokl" data-id="${d.klic}">
+      <div><b>${d.id}</b><small>${casText(d.cas)} · ${nazevPlatby(d.platba)}${d.storno ? ' · STORNO' : ''}${d.eet.idPokl !== N.eet.idPokl ? ' · ' + esc(d.eet.idPokl) : ''}</small></div>
       <div class="dc ${d.celkem < 0 ? 'zaporne' : ''}">${cena(d.celkem)}</div>
       <span class="stav ${c}">${t}</span></div>`;
   }).join('') : '<p class="prazdne">Žádné doklady.</p>';
@@ -429,14 +435,14 @@ async function detailDokladu(id) {
   const d = await doklady.get(id);
   const [t, c] = STAVY[d.eetStav] || [d.eetStav, 'seda'];
   const vse = await doklady.all();
-  const uzStornovan = vse.some(x => x.storno === d.id);
+  const uzStornovan = vse.some(x => x.storno === d.id && x.eet.idPokl === d.eet.idPokl);
   const m = modal(`<h3>Doklad ${d.id} <span class="stav ${c}">${t}</span></h3>
     <div class="nahled">${uctenkaNaHtml(radkyUctenky(d, N.firma, obrazky()))}</div>
     ${d.eet.zprava ? `<p class="info">${esc(d.eet.zprava)}</p>` : ''}
     <p class="info">Pokusů o odeslání: ${d.eet.pokusy}${d.eet.posledniPokus ? ', naposledy ' + casText(d.eet.posledniPokus) : ''}</p>
     <div class="radek-tl">
       <button class="tl sede" data-z>Zavřít</button>
-      ${d.eetStav !== 'ok' ? '<button class="tl" data-eet>Odeslat do EET</button>' : ''}
+      ${d.eetStav !== 'ok' && d.eet.idPokl === N.eet.idPokl ? '<button class="tl" data-eet>Odeslat do EET</button>' : ''}
       ${!d.storno && !uzStornovan ? '<button class="tl cervene" data-storno>Storno</button>' : ''}
       <button class="tl" data-tisk>Tisk</button>
     </div>`, { tridy: 'siroky' });
@@ -581,6 +587,73 @@ async function radkyUzaverky(den) {
 }
 
 // ================= NASTAVENÍ =================
+// ---------------- Cloud (Firebase) ----------------
+function kartaCloud() {
+  const st = CLOUD.stav();
+  const pod = st.prihlasen ? 'přihlášeno' + (st.chyba ? ' · chyba' : '') : 'nepřihlášeno';
+  const obsah = st.prihlasen ? `
+    <p class="info">Přihlášeno jako <b>${esc(st.email)}</b>. Doklady, údaje, úkony a nastavení EET se ukládají do cloudu a sdílí se se všemi zařízeními, kde jste přihlášeni.</p>
+    <p class="info" id="cloud-stav">${cloudStavText()}</p>
+    <div class="radek-tl vlevo"><button class="tl" id="cloud-sync">Synchronizovat teď</button><button class="tl sede" id="cloud-odhlasit">Odhlásit</button></div>`
+  : `
+    <p class="info">Po přihlášení se doklady i nastavení zálohují do cloudu. Při výměně telefonu nebo smazání ikony z plochy se pak vše obnoví. Pokladna funguje i bez přihlášení a bez internetu.</p>
+    <label>E-mail<input type="email" id="cloud-email" autocomplete="username" inputmode="email"></label>
+    <label>Heslo<input type="password" id="cloud-heslo" autocomplete="current-password"></label>
+    ${st.chyba ? `<p class="info varovani">${esc(st.chyba)}</p>` : ''}
+    <div class="radek-tl vlevo"><button class="tl" id="cloud-prihlasit">Přihlásit</button></div>`;
+  return `<details class="karta-n" data-k="cloud" ${otevreneKarty.has('cloud') || !st.prihlasen ? 'open' : ''}><summary><span>Cloud a záloha</span><small>${pod}</small></summary><div class="karta-obsah">${obsah}</div></details>`;
+}
+function cloudStavText() {
+  const st = CLOUD.stav();
+  if (st.chyba) return '⚠ ' + esc(st.chyba);
+  if (st.odesilam) return 'Odesílám do cloudu…';
+  return st.posledniSync ? 'Synchronizováno ' + st.posledniSync.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) : 'Připojuji…';
+}
+function navazCloud() {
+  const p = $('#cloud-prihlasit');
+  if (p) p.onclick = async () => {
+    p.disabled = true; p.textContent = 'Přihlašuji…';
+    try { await CLOUD.prihlasit($('#cloud-email').value, $('#cloud-heslo').value); toast('Přihlášeno, synchronizuji…', 'ok'); }
+    catch (e) { toast(e.message, 'chyba'); p.disabled = false; p.textContent = 'Přihlásit'; }
+  };
+  const o = $('#cloud-odhlasit');
+  if (o) o.onclick = async () => { if (await potvrd('Odhlásit z cloudu? Data v zařízení zůstanou, jen se přestanou zálohovat.')) await CLOUD.odhlasit(); };
+  const sy = $('#cloud-sync');
+  if (sy) sy.onclick = () => CLOUD.odesliCekajici();
+}
+const vNastaveni = () => aktTab === 'nastaveni' && !$('#v-nastaveni').hidden;
+const piseSe = () => { const a = document.activeElement; return a && a.closest && a.closest('#v-nastaveni') && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
+CLOUD.priZmene(async (typ, data) => {
+  if (typ === 'stav') {
+    const el = $('#cloud-stav'); if (el) el.innerHTML = cloudStavText();
+    const sum = document.querySelector('details[data-k="cloud"] summary small');
+    const prih = CLOUD.stav().prihlasen;
+    if (vNastaveni() && !piseSe() && (!!$('#cloud-odhlasit') !== prih)) kresliNastaveni();
+    else if (sum) sum.textContent = prih ? 'přihlášeno' : 'nepřihlášeno';
+  } else if (typ === 'doklady') {
+    aktualizujStavEet();
+    if (aktTab === 'doklady') kresliDoklady(); else if (aktTab === 'prehled') kresliPrehled();
+  } else if (typ === 'nastaveni') {
+    if ((data.upd || 0) > (N.updSpolecne || 0)) {
+      N.firma = { ...N.firma, ...data.firma }; N.cenik = data.cenik || N.cenik;
+      N.eet = { ...N.eet, ...(data.eet || {}) }; N.updSpolecne = data.upd;
+      await kv.set('nastaveni', N); await nactiQr();
+      if (aktTab === 'pokladna') kresliPokladnu(); else if (vNastaveni() && !piseSe()) kresliNastaveni();
+      aktualizujStavEet();
+    } else if ((data.upd || 0) < (N.updSpolecne || 0)) CLOUD.ulozNastaveni(spolecne());
+  } else if (typ === 'nastaveni-chybi') {
+    if (!N.updSpolecne) N.updSpolecne = Date.now();
+    CLOUD.ulozNastaveni(spolecne());
+  } else if (typ === 'certifikat') {
+    cloudCert = data;
+    if (!(await EET.nactiCertifikat())) { if (vNastaveni() && !piseSe()) kresliNastaveni(); }
+  } else if (typ === 'certifikat-chybi') {
+    cloudCert = null;
+    const b = await kv.get('certifikat-p12'), c = await EET.nactiCertifikat();
+    if (b && c) CLOUD.ulozCertifikat(b, c.info).catch(() => {});
+  }
+});
+
 // Otevřené karty v Nastavení (pamatují se i po překreslení a restartu)
 const otevreneKarty = new Set((() => { try { return JSON.parse(localStorage.getItem('otevreneKarty') || '[]'); } catch (e) { return []; } })());
 document.addEventListener('toggle', e => {
@@ -595,6 +668,7 @@ async function kresliNastaveni() {
   const ci = cert && cert.info;
   const expirace = ci ? Math.round((Date.parse(ci.platnyDo) - Date.now()) / 864e5) : null;
   $('#v-nastaveni').innerHTML = `
+  ${kartaCloud()}
   <details class="karta-n" data-k="osvc" ${otevreneKarty.has('osvc') ? 'open' : ''}><summary><span>Údaje OSVČ</span><small>${esc(f.nazev || '–')}</small></summary><div class="karta-obsah">
     <label>Název<input data-f="nazev" value="${esc(f.nazev)}"></label>
     <label>Sídlo firmy (více řádků)<textarea data-f="adresa" rows="2">${esc(f.adresa)}</textarea></label>
@@ -632,7 +706,9 @@ async function kresliNastaveni() {
     <div class="cert ${ci ? '' : 'chybi'}">
       ${ci ? `<b>Certifikát: ${esc(ci.eic || '?')}</b><small>${esc(ci.subject)}</small>
         <small>Platný do ${new Date(ci.platnyDo).toLocaleDateString('cs-CZ')} ${expirace < 30 ? `<span class="stav cervena">za ${expirace} dní vyprší!</span>` : ''}</small>
-        <small>Vydal: ${esc(ci.issuer)}</small>` : '<b>Pokladní certifikát není nahrán</b><small>Vygenerujte ho v DIS+ (MOJE daně → EET) a nahrajte soubor .p12.</small>'}
+        <small>Vydal: ${esc(ci.issuer)}</small>` : (cloudCert ? `<b>Certifikát ${esc((cloudCert.info && cloudCert.info.eic) || '')} je uložený v cloudu</b><small>Stačí zadat heslo k certifikátu a obnovit ho do tohoto zařízení.</small>
+        <div class="radek-tl vlevo"><input type="password" id="cert-cloud-heslo" placeholder="Heslo k certifikátu" autocomplete="off" style="flex:1;min-width:0"><button class="tl" id="cert-cloud">Obnovit z cloudu</button></div>`
+        : '<b>Pokladní certifikát není nahrán</b><small>Vygenerujte ho v DIS+ (MOJE daně → EET) a nahrajte soubor .p12.</small>')}
     </div>
     <div class="dva"><label>Soubor certifikátu (.p12)<input type="file" id="cert-soubor" accept=".p12,.pfx,application/x-pkcs12"></label>
     <label>Heslo k certifikátu<input type="password" id="cert-heslo" autocomplete="off"></label></div>
@@ -724,11 +800,25 @@ function navazNastaveni() {
     const f = $('#cert-soubor').files[0];
     if (!f) return toast('Vyberte soubor .p12', 'chyba');
     try {
-      const info = await EET.importujCertifikat(new Uint8Array(await f.arrayBuffer()), $('#cert-heslo').value);
-      toast('Certifikát nahrán: ' + (info.eic || info.subject), 'ok');
+      const bajty = new Uint8Array(await f.arrayBuffer());
+      const info = await EET.importujCertifikat(bajty, $('#cert-heslo').value);
+      await kv.set('certifikat-p12', bajty);
+      const vCloudu = await CLOUD.ulozCertifikat(bajty, info).catch(() => false);
+      toast('Certifikát nahrán: ' + (info.eic || info.subject) + (vCloudu ? ' · uložen i do cloudu' : ''), 'ok');
       kresliNastaveni(); aktualizujStavEet(); zpracujFrontu();
     } catch (err) { toast(err.message, 'chyba'); }
   };
+  const cc = $('#cert-cloud');
+  if (cc) cc.onclick = async () => {
+    try {
+      const bajty = CLOUD.p12ZBase64(cloudCert.p12);
+      const info = await EET.importujCertifikat(bajty, $('#cert-cloud-heslo').value);
+      await kv.set('certifikat-p12', bajty);
+      toast('Certifikát obnoven z cloudu: ' + (info.eic || info.subject), 'ok');
+      kresliNastaveni(); aktualizujStavEet(); zpracujFrontu();
+    } catch (err) { toast(err.message, 'chyba'); }
+  };
+  navazCloud();
   const sm = $('#cert-smazat');
   if (sm) sm.onclick = async () => { if (await potvrd('Odebrat pokladní certifikát z tabletu?')) { await EET.smazCertifikat(); kresliNastaveni(); aktualizujStavEet(); } };
 
@@ -817,7 +907,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.12.2';
+const VERZE = '1.13.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
@@ -834,6 +924,7 @@ async function start() {
   navazTahZpet();
   aktualizujStavEet();
   TISK.obnovSpojeni();
+  CLOUD.start();
   window.addEventListener('online', zpracujFrontu);
   setInterval(zpracujFrontu, 60000);
   setInterval(autoUzaverka, 60000);
@@ -860,7 +951,7 @@ async function kresliDokladyVse() {
   const tmp = seznam; // vykreslit vše
   $('#dokl-seznam').innerHTML = tmp.map(d => {
     const [t, c] = STAVY[d.eetStav] || [d.eetStav, 'seda'];
-    return `<div class="dokl" data-id="${d.id}"><div><b>${d.id}</b><small>${casText(d.cas)} · ${nazevPlatby(d.platba)}${d.storno ? ' · STORNO' : ''}</small></div>
+    return `<div class="dokl" data-id="${d.klic}"><div><b>${d.id}</b><small>${casText(d.cas)} · ${nazevPlatby(d.platba)}${d.storno ? ' · STORNO' : ''}${d.eet.idPokl !== N.eet.idPokl ? ' · ' + esc(d.eet.idPokl) : ''}</small></div>
       <div class="dc ${d.celkem < 0 ? 'zaporne' : ''}">${cena(d.celkem)}</div><span class="stav ${c}">${t}</span></div>`;
   }).join('') || '<p class="prazdne">Žádné doklady.</p>';
 }
