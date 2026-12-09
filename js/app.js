@@ -2,7 +2,8 @@ import { kv, doklady, dalsiCislo } from './db.js';
 import * as EET from './eet.js';
 import * as TISK from './printer.js';
 import * as EPSON from './epson.js';
-import { radkyUctenky, uctenkaNaCanvas, uctenkaNaHtml, kc, nazevPlatby, casText } from './uctenka.js';
+import { radkyUctenky, uctenkaNaCanvas, uctenkaNaHtml, kc, nazevPlatby, casText, rozdelNazev } from './uctenka.js';
+import * as EXPORT from './export.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -421,6 +422,7 @@ async function kresliDoklady() {
   }).join('') : '<p class="prazdne">Žádné doklady.</p>';
 }
 const dnes = () => lokalniDen(new Date().toISOString());
+const prvniDenMesice = () => dnes().slice(0, 8) + '01';
 function lokalniDen(iso) { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
 async function detailDokladu(id) {
@@ -502,7 +504,11 @@ async function tiskUzaverky() {
   const R = [];
   const t = (text, o = {}) => R.push({ typ: 'text', text, ...o });
   const lr = (l, r, o = {}) => R.push({ typ: 'lr', l, r, ...o });
-  t(N.firma.nazev, { align: 'center', size: 28, bold: true });
+  const logo = obrazky().logo;
+  if (logo && N.firma.logoNaUctence !== false) {
+    const { maly, velky } = rozdelNazev(N.firma.nazev || 'Kadeřnictví');
+    R.push({ typ: 'hlavicka', img: logo, maly, velky }); R.push({ typ: 'mezera', h: 8 });
+  } else t(N.firma.nazev, { align: 'center', size: 28, bold: true });
   t('DENNÍ UZÁVĚRKA', { align: 'center', bold: true });
   t(new Date(den).toLocaleDateString('cs-CZ'), { align: 'center' });
   R.push({ typ: 'cara' });
@@ -589,6 +595,14 @@ async function kresliNastaveni() {
     ` : `
     <p class="info">${TISK.podporovano() ? (TISK.pripojeno() ? 'Připojeno: ' + esc(TISK.nazev()) : 'Tiskárna není připojena.') : 'Tento prohlížeč neumí Bluetooth – použijte Chrome na Androidu.'}</p>
     <div class="radek-tl vlevo"><button class="tl" id="tisk-pripojit">Vybrat tiskárnu</button><button class="tl sede" id="tisk-test">Zkušební tisk</button></div>`}
+  </section>
+
+  <section><h3>Export tržeb</h3>
+    <p class="info">Přehled tržeb a dokladů za zvolené období – PDF k vytištění nebo pro účetní, Excel pro další počítání.</p>
+    <div class="dva"><label>Od<input type="date" id="exp-od" value="${prvniDenMesice()}"></label>
+    <label>Do<input type="date" id="exp-do" value="${dnes()}"></label></div>
+    <div class="radek-tl vlevo"><button class="tl sede" data-obdobi="mesic">Tento měsíc</button><button class="tl sede" data-obdobi="minuly">Minulý měsíc</button><button class="tl sede" data-obdobi="rok">Letos</button></div>
+    <div class="radek-tl vlevo"><button class="tl" id="exp-pdf">Export do PDF</button><button class="tl" id="exp-xlsx">Export do Excelu (xlsx)</button></div>
   </section>
 
   <section><h3>Záloha dat</h3>
@@ -682,6 +696,36 @@ function navazNastaveni() {
     { typ: 'cara' }, { typ: 'lr', l: 'Celkem', r: kc(123.45), bold: true }, { typ: 'mezera', h: 20 },
   ]);
 
+  root.querySelectorAll('[data-obdobi]').forEach(b => b.onclick = () => {
+    const t = new Date(), f = d => lokalniDen(d.toISOString());
+    let od, do_;
+    if (b.dataset.obdobi === 'mesic') { od = new Date(t.getFullYear(), t.getMonth(), 1); do_ = t; }
+    else if (b.dataset.obdobi === 'minuly') { od = new Date(t.getFullYear(), t.getMonth() - 1, 1); do_ = new Date(t.getFullYear(), t.getMonth(), 0); }
+    else { od = new Date(t.getFullYear(), 0, 1); do_ = t; }
+    $('#exp-od').value = f(od); $('#exp-do').value = f(do_);
+  });
+  const vyberObdobi = async () => {
+    const od = $('#exp-od').value, d2 = $('#exp-do').value;
+    if (!od || !d2 || od > d2) { toast('Zkontrolujte období (Od musí být před Do).', 'chyba'); return null; }
+    const seznam = (await doklady.all()).filter(d => { const x = lokalniDen(d.cas); return x >= od && x <= d2; }).sort((a, b) => a.cas.localeCompare(b.cas));
+    if (!seznam.length) { toast('V tomto období nejsou žádné doklady.', 'varovani'); return null; }
+    const cz = x => { const [r, m, dd] = x.split('-'); return `${+dd}. ${+m}. ${r}`; };
+    return { seznam, od, do: d2, text: od === d2 ? cz(od) : `${cz(od)} – ${cz(d2)}` };
+  };
+  const exportuj = async (tl, fn) => {
+    const o = await vyberObdobi(); if (!o) return;
+    const puv = tl.textContent; tl.disabled = true; tl.textContent = 'Připravuji…';
+    try { await fn(o); } catch (e) { toast('Export selhal: ' + e.message, 'chyba'); }
+    finally { tl.disabled = false; tl.textContent = puv; }
+  };
+  $('#exp-pdf').onclick = () => exportuj($('#exp-pdf'), async o => {
+    const blob = await EXPORT.exportPdf(o.seznam, N.firma, obrazky().logo, o.text);
+    await EXPORT.nabidniSoubor(blob, `Trzby_${o.od}_${o.do}.pdf`);
+  });
+  $('#exp-xlsx').onclick = () => exportuj($('#exp-xlsx'), async o => {
+    await EXPORT.nabidniSoubor(EXPORT.exportXlsx(o.seznam), `Trzby_${o.od}_${o.do}.xlsx`);
+  });
+
   $('#zaloha-stahnout').onclick = async () => {
     const data = { verze: 1, datum: new Date().toISOString(), nastaveni: N, doklady: await doklady.all(), citace: {} };
     const rok = new Date().getFullYear();
@@ -707,7 +751,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.8.0';
+const VERZE = '1.9.0';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
