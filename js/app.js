@@ -663,7 +663,7 @@ async function kresliNastaveni() {
 
   <details class="karta-n" data-k="export" ${otevreneKarty.has('export') ? 'open' : ''}><summary><span>Export tržeb</span><small>PDF · Excel</small></summary><div class="karta-obsah">
     <p class="info">Přehled tržeb a dokladů za zvolené období – PDF k vytištění nebo pro účetní, Excel pro další počítání.</p>
-    <div class="dva"><label>Od<input type="date" id="exp-od" value="${prvniDenMesice()}"></label>
+    <div class="dva-vzdy"><label>Od<input type="date" id="exp-od" value="${prvniDenMesice()}"></label>
     <label>Do<input type="date" id="exp-do" value="${dnes()}"></label></div>
     <div class="radek-tl vlevo"><button class="tl sede" data-obdobi="mesic">Tento měsíc</button><button class="tl sede" data-obdobi="minuly">Minulý měsíc</button><button class="tl sede" data-obdobi="rok">Letos</button></div>
     <div class="radek-tl vlevo"><button class="tl" id="exp-pdf">Export do PDF</button><button class="tl" id="exp-xlsx">Export do Excelu (xlsx)</button></div>
@@ -817,7 +817,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.11.0';
+const VERZE = '1.11.1';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
