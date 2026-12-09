@@ -385,17 +385,19 @@ async function detailDokladu(id) {
 // ================= PŘEHLED / UZÁVĚRKA =================
 async function souhrnDne(den) {
   const seznam = (await doklady.all()).filter(d => lokalniDen(d.cas) === den);
-  const s = { pocet: seznam.length, celkem: 0, hotove: 0, karta: 0, qr: 0, storna: 0, cekaEet: 0 };
+  const s = { pocet: seznam.length, vystaveno: 0, celkem: 0, hotove: 0, karta: 0, qr: 0, storna: 0, stornoKc: 0, cekaEet: 0 };
   for (const d of seznam) {
     s.celkem += d.celkem; s[d.platba] = (s[d.platba] || 0) + d.celkem;
-    if (d.storno) s.storna++;
+    if (d.storno) { s.storna++; s.stornoKc += d.celkem; } else s.vystaveno++;
     if (d.eetStav !== 'ok') s.cekaEet++;
   }
+  s.platne = s.vystaveno - s.storna; // prodeje, které nebyly stornovány
   const sluzby = {};
   for (const d of seznam) for (const p of d.polozky) {
     sluzby[p.nazev] = sluzby[p.nazev] || { ks: 0, kc: 0 };
     sluzby[p.nazev].ks += p.mnozstvi; sluzby[p.nazev].kc += p.cena * p.mnozstvi;
   }
+  for (const k of Object.keys(sluzby)) if (!sluzby[k].ks && !Math.round(sluzby[k].kc * 100)) delete sluzby[k]; // zcela stornované
   return { ...s, sluzby, seznam };
 }
 async function kresliPrehled() {
@@ -408,7 +410,7 @@ async function kresliPrehled() {
   $('#preh-obsah').innerHTML = `
     <div class="karty">
       <div class="karta"><small>Tržba za den</small><b>${cena(s.celkem)}</b></div>
-      <div class="karta"><small>Počet dokladů</small><b>${s.pocet}</b></div>
+      <div class="karta"><small>Platných dokladů</small><b>${s.platne}</b>${s.storna ? `<small>vystaveno ${s.vystaveno}, storno ${s.storna}</small>` : ''}</div>
       <div class="karta"><small>Hotově</small><b>${cena(s.hotove)}</b></div>
       <div class="karta"><small>Kartou</small><b>${cena(s.karta)}</b></div>
       <div class="karta"><small>QR / převod</small><b>${cena(s.qr)}</b></div>
@@ -429,7 +431,10 @@ async function tiskUzaverky() {
   t('DENNÍ UZÁVĚRKA', { align: 'center', bold: true });
   t(new Date(den).toLocaleDateString('cs-CZ'), { align: 'center' });
   R.push({ typ: 'cara' });
-  lr('Počet dokladů', String(s.pocet)); lr('z toho storna', String(s.storna));
+  lr('Vystaveno dokladů', String(s.vystaveno));
+  if (s.storna) lr(`Stornováno ${s.storna}`, kc(s.stornoKc));
+  lr('Platných dokladů', String(s.platne), { bold: true });
+  R.push({ typ: 'cara' });
   lr('Hotově', kc(s.hotove)); lr('Kartou', kc(s.karta)); lr('QR / převod', kc(s.qr));
   R.push({ typ: 'cara' });
   lr('CELKEM', kc(s.celkem), { bold: true, size: 28 });
@@ -627,7 +632,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.7.0';
+const VERZE = '1.7.1';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
