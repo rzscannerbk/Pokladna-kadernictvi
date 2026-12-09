@@ -106,6 +106,9 @@ label.prep{display:flex;gap:10px;align-items:center;color:var(--txt)}label.prep 
 h3 .stav{vertical-align:middle;margin-left:6px}
 
 .modal-bg{position:fixed;inset:0;background:rgba(20,10,30,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+/* Otevřená klávesnice: dialog jen ve viditelné části nad ní (výška z visualViewport) */
+html.klavesnice .modal-bg{bottom:auto;top:var(--vvt,0px);height:var(--vvh,100%);align-items:flex-start;padding:max(12px,env(safe-area-inset-top)) 12px 12px}
+html.klavesnice .modal{max-height:100%}
 .modal{background:#fff;border-radius:18px;padding:20px;width:min(420px,100%);max-height:90vh;overflow:auto}
 .modal.siroky{width:min(520px,100%)}.modal h3{margin-top:0}
 .nahled{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:#fffef8;border:1px solid var(--cara);padding:12px;border-radius:8px;max-width:340px;margin:0 auto}

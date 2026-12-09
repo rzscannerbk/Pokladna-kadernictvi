@@ -1390,8 +1390,27 @@ async function pruvodceOstry() {
   kresli();
 }
 
+// Klávesnice na telefonu: dialogy se posunou nad ni, ať nejsou překryté
+function hlidejKlavesnici() {
+  const vv = window.visualViewport; if (!vv) return;
+  const html = document.documentElement;
+  const uprav = () => {
+    html.style.setProperty('--vvh', vv.height + 'px');
+    html.style.setProperty('--vvt', vv.offsetTop + 'px');
+    const otevrena = window.innerHeight - vv.height > 120;
+    html.classList.toggle('klavesnice', otevrena);
+    if (otevrena) {
+      const a = document.activeElement;
+      if (a && a.closest && a.closest('.modal')) setTimeout(() => a.scrollIntoView({ block: 'nearest' }), 50);
+    }
+  };
+  vv.addEventListener('resize', uprav);
+  vv.addEventListener('scroll', uprav);
+  uprav();
+}
+
 // ================= START =================
-const VERZE = '1.15.0';
+const VERZE = '1.15.1';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
@@ -1407,6 +1426,7 @@ async function start() {
   history.replaceState({ tab: 'pokladna' }, '');
   prepni('pokladna', false);
   navazTahZpet();
+  hlidejKlavesnici();
   aktualizujStavEet();
   TISK.obnovSpojeni();
   CLOUD.start();
