@@ -117,6 +117,15 @@ h3 .stav{vertical-align:middle;margin-left:6px}
   display:grid;place-items:center;box-shadow:0 4px 16px rgba(40,20,70,.25);opacity:0;transform:translateX(-60px) scale(.7);pointer-events:none}
 #tah-zpet svg{width:26px;height:26px}
 #tah-zpet.pripraven{background:var(--akc);color:#fff}
+.karta-n{background:var(--panel);border-radius:var(--r);margin-bottom:12px;overflow:hidden}
+.karta-n>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:16px 18px;font-weight:700;font-size:18px}
+.karta-n>summary::-webkit-details-marker{display:none}
+.karta-n>summary span{flex:none}
+.karta-n>summary small{flex:1;text-align:right;font-weight:500;font-size:14px;color:var(--sede);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.karta-n>summary::after{content:'';flex:none;width:10px;height:10px;border-right:2.5px solid var(--sede);border-bottom:2.5px solid var(--sede);transform:rotate(45deg);margin:-4px 4px 0 2px;transition:transform .2s}
+.karta-n[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
+.karta-n[open]>summary{border-bottom:1px solid var(--cara)}
+.karta-obsah{padding:14px 18px 18px}
 #kosik-lista,#kosik-hlava{display:none}
 /* ---------- Mobilní telefon ---------- */
 @media (max-width:760px){

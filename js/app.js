@@ -581,15 +581,23 @@ async function radkyUzaverky(den) {
 }
 
 // ================= NASTAVENÍ =================
+// Otevřené karty v Nastavení (pamatují se i po překreslení a restartu)
+const otevreneKarty = new Set((() => { try { return JSON.parse(localStorage.getItem('otevreneKarty') || '[]'); } catch (e) { return []; } })());
+document.addEventListener('toggle', e => {
+  const k = e.target.dataset && e.target.dataset.k; if (!k) return;
+  if (e.target.open) otevreneKarty.add(k); else otevreneKarty.delete(k);
+  try { localStorage.setItem('otevreneKarty', JSON.stringify([...otevreneKarty])); } catch (er) { /* nic */ }
+}, true);
+
 async function kresliNastaveni() {
   const f = N.firma, e = N.eet;
   const cert = await EET.nactiCertifikat();
   const ci = cert && cert.info;
   const expirace = ci ? Math.round((Date.parse(ci.platnyDo) - Date.now()) / 864e5) : null;
   $('#v-nastaveni').innerHTML = `
-  <section><h3>Provozovna (hlavička účtenky)</h3>
+  <details class="karta-n" data-k="osvc" ${otevreneKarty.has('osvc') ? 'open' : ''}><summary><span>Údaje OSVČ</span><small>${esc(f.nazev || '–')}</small></summary><div class="karta-obsah">
     <label>Název<input data-f="nazev" value="${esc(f.nazev)}"></label>
-    <label>Adresa (více řádků)<textarea data-f="adresa" rows="2">${esc(f.adresa)}</textarea></label>
+    <label>Sídlo firmy (více řádků)<textarea data-f="adresa" rows="2">${esc(f.adresa)}</textarea></label>
     <div class="dva"><label>IČO<input data-f="ico" inputmode="numeric" value="${esc(f.ico)}"></label>
     <label>Telefon<input data-f="telefon" value="${esc(f.telefon)}"></label></div>
     <label class="prep"><input type="checkbox" data-q="logo" ${f.logoNaUctence !== false ? 'checked' : ''}> Logo RG v hlavičce účtenky (název se rozdělí: „Kadeřnictví“ nahoře, zbytek velkým písmem)</label>
@@ -605,16 +613,16 @@ async function kresliNastaveni() {
     </div>
     <label class="prep"><input type="checkbox" data-q="jenPrevod" ${f.qrJenPrevod ? 'checked' : ''}> Tisknout QR jen u platby QR / převodem</label>
     <label>Patička účtenky<textarea data-f="paticka" rows="2">${esc(f.paticka)}</textarea></label>
-  </section>
+  </div></details>
 
-  <section><h3>Ceník služeb</h3>
+  <details class="karta-n" data-k="ukony" ${otevreneKarty.has('ukony') ? 'open' : ''}><summary><span>Úkony a ceny</span><small>${N.cenik.length} úkonů</small></summary><div class="karta-obsah">
     <div id="cenik-ed">${N.cenik.map((s, i) => `<div class="cen-r">
       <input data-cn="${i}" value="${esc(s.nazev)}"><input data-cc="${i}" inputmode="decimal" value="${s.cena}">
       <button class="tl-mini" data-up="${i}">↑</button><button class="tl-mini cervene" data-del="${i}">✕</button></div>`).join('')}</div>
-    <button class="tl sede" id="cen-pridat">+ Přidat službu</button>
-  </section>
+    <button class="tl sede" id="cen-pridat">+ Přidat úkon</button>
+  </div></details>
 
-  <section><h3>EET 2.0</h3>
+  <details class="karta-n" data-k="eet" ${otevreneKarty.has('eet') ? 'open' : ''}><summary><span>Nastavení EET 2.0</span><small>${e.prostredi === 'produkce' ? 'Ostrý provoz' : 'Testovací'} · ${ci ? esc(ci.eic || 'certifikát') : 'chybí certifikát'}</small></summary><div class="karta-obsah">
     <label>Prostředí<select data-e="prostredi">
       <option value="playground" ${e.prostredi !== 'produkce' ? 'selected' : ''}>Testovací (Playground) – nic se neeviduje</option>
       <option value="produkce" ${e.prostredi === 'produkce' ? 'selected' : ''}>OSTRÝ PROVOZ (produkce)</option></select></label>
@@ -631,9 +639,9 @@ async function kresliNastaveni() {
     <div class="radek-tl vlevo"><button class="tl" id="cert-nahrat">Nahrát certifikát</button>
       ${ci ? '<button class="tl cervene" id="cert-smazat">Odebrat</button>' : ''}
       <button class="tl sede" id="eet-test">Otestovat spojení</button></div>
-  </section>
+  </div></details>
 
-  <section><h3>Tiskárna</h3>
+  <details class="karta-n" data-k="tisk" ${otevreneKarty.has('tisk') ? 'open' : ''}><summary><span>Tiskárna</span><small>${({ bluetooth: 'Bluetooth 58 mm', epson: 'Epson přes Wi-Fi', system: 'Systémový tisk' })[N.tisk.zpusob] || ''}${N.tisk.autoUzaverka ? ' · uzávěrka ' + esc(N.tisk.autoCas || '22:00') : ''}</small></summary><div class="karta-obsah">
     <label>Způsob tisku<select data-t="zpusob">
       <option value="bluetooth" ${N.tisk.zpusob === 'bluetooth' ? 'selected' : ''}>Bluetooth termotiskárna 58 mm</option>
       <option value="epson" ${N.tisk.zpusob === 'epson' ? 'selected' : ''}>Epson TM-P20II přes Wi-Fi (i iPhone)</option>
@@ -651,21 +659,21 @@ async function kresliNastaveni() {
     ` : `
     <p class="info">${TISK.podporovano() ? (TISK.pripojeno() ? 'Připojeno: ' + esc(TISK.nazev()) : 'Tiskárna není připojena.') : 'Tento prohlížeč neumí Bluetooth – použijte Chrome na Androidu.'}</p>
     <div class="radek-tl vlevo"><button class="tl" id="tisk-pripojit">Vybrat tiskárnu</button><button class="tl sede" id="tisk-test">Zkušební tisk</button></div>`}
-  </section>
+  </div></details>
 
-  <section><h3>Export tržeb</h3>
+  <details class="karta-n" data-k="export" ${otevreneKarty.has('export') ? 'open' : ''}><summary><span>Export tržeb</span><small>PDF · Excel</small></summary><div class="karta-obsah">
     <p class="info">Přehled tržeb a dokladů za zvolené období – PDF k vytištění nebo pro účetní, Excel pro další počítání.</p>
     <div class="dva"><label>Od<input type="date" id="exp-od" value="${prvniDenMesice()}"></label>
     <label>Do<input type="date" id="exp-do" value="${dnes()}"></label></div>
     <div class="radek-tl vlevo"><button class="tl sede" data-obdobi="mesic">Tento měsíc</button><button class="tl sede" data-obdobi="minuly">Minulý měsíc</button><button class="tl sede" data-obdobi="rok">Letos</button></div>
     <div class="radek-tl vlevo"><button class="tl" id="exp-pdf">Export do PDF</button><button class="tl" id="exp-xlsx">Export do Excelu (xlsx)</button></div>
-  </section>
+  </div></details>
 
-  <section><h3>Záloha dat</h3>
+  <details class="karta-n" data-k="zaloha" ${otevreneKarty.has('zaloha') ? 'open' : ''}><summary><span>Záloha dat</span><small>stáhnout / obnovit</small></summary><div class="karta-obsah">
     <p class="info">Všechna data jsou uložena jen v tomto tabletu. Pravidelně si stáhněte zálohu.</p>
     <div class="radek-tl vlevo"><button class="tl" id="zaloha-stahnout">Stáhnout zálohu</button>
     <label class="tl sede">Obnovit ze zálohy<input type="file" id="zaloha-obnovit" accept=".json" hidden></label></div>
-  </section>
+  </div></details>
   <p class="verze">Pokladna RG · verze ${VERZE}</p>`;
   navazNastaveni();
 }
@@ -809,7 +817,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.10.0';
+const VERZE = '1.11.0';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
