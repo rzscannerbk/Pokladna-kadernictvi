@@ -255,6 +255,9 @@ nav{position:relative;align-items:flex-end}
 
 /* Objednávky – měsíční kalendář s vytížeností a časová osa */
 .kal-dnes{display:flex;justify-content:center;margin:-4px 0 8px}
+#v-objednavky .kal-hlava{justify-content:center;min-height:40px}
+.kal-mrizka,.osa{touch-action:pan-y}
+.jede-zprava{animation:prijezdZprava .26s cubic-bezier(.2,.8,.3,1)}.jede-zleva{animation:prijezdZleva .26s cubic-bezier(.2,.8,.3,1)}
 .kal-mrizka{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .kal-dt{text-align:center;font-size:12px;font-weight:600;color:var(--sede);padding-bottom:2px}
 .kal-den{position:relative;height:46px;border:0;border-radius:10px;background:var(--panel);font:inherit;font-weight:600;font-size:15px;color:var(--txt);padding:0}

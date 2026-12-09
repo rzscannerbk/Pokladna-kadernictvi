@@ -1313,21 +1313,12 @@ async function kresliObjednavky() {
   const odhad = dne.reduce((a, o) => a + (o.stav === 'hotovo' && o.zaplaceno != null ? o.zaplaceno : cenaUkonu(o.ukony)), 0);
   const pocetText = n => n === 1 ? '1 objednávka' : n > 1 && n < 5 ? `${n} objednávky` : `${n} objednávek`;
   v.innerHTML = `
-    <div class="kal-hlava"><button class="tl-mini" data-mesic="-1" aria-label="Předchozí měsíc">‹</button><b>${MESICE[mes]} ${rok}</b><button class="tl-mini" data-mesic="1" aria-label="Další měsíc">›</button></div>
-    ${objDen !== dnes() ? '<div class="kal-dnes"><button class="tl sede mini" id="obj-dnes">Zpět na dnešek</button></div>' : ''}
+    <div class="kal-hlava"><b>${MESICE[mes]} ${rok}</b></div>
     <div class="kal-mrizka">${['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'].map(d => `<span class="kal-dt">${d}</span>`).join('')}${bunky}</div>
     <div class="kal-legenda"><span>volno</span><i></i><span>plno</span></div>
     <div class="den-nadpis"><b>${DNY_CELE[d0.getDay()]} ${d0.getDate()}. ${d0.getMonth() + 1}.${dne.length ? ' · ' + pocetText(dne.length) : ''}</b>${dne.length ? `<small>${cena(odhad)}</small>` : ''}</div>
     <div class="osa">${radky.join('') || '<p class="prazdne">Žádné objednávky.</p>'}</div>`;
-  v.querySelectorAll('[data-mesic]').forEach(b => b.onclick = () => {
-    const n = new Date(rok, mes + +b.dataset.mesic, 1, 12);
-    const dnesD = denDatum(dnes());
-    objDen = n.getFullYear() === dnesD.getFullYear() && n.getMonth() === dnesD.getMonth() ? dnes()
-      : `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-01`;
-    kresliObjednavky();
-  });
   v.querySelectorAll('[data-den]').forEach(b => b.onclick = () => { objDen = b.dataset.den; kresliObjednavky(); });
-  const od = $('#obj-dnes'); if (od) od.onclick = () => { objDen = dnes(); kresliObjednavky(); };
   $('.osa', v).onclick = async e => {
     const mk = e.target.closest('[data-markuj]');
     if (mk) return namarkujObjednavku(mk.dataset.markuj);
@@ -1336,6 +1327,54 @@ async function kresliObjednavky() {
     const o = e.target.closest('[data-obj]');
     if (o) { const x = await objednavky.get(o.dataset.obj); if (x && await upravObjednavku(x)) kresliObjednavky(); }
   };
+}
+
+// Posun kalendáře o měsíc (na dnešek, je-li to aktuální měsíc, jinak na 1.)
+function posunMesic(o) {
+  const d0 = denDatum(objDen || dnes()), n = new Date(d0.getFullYear(), d0.getMonth() + o, 1, 12), dn = denDatum(dnes());
+  objDen = n.getFullYear() === dn.getFullYear() && n.getMonth() === dn.getMonth() ? dnes()
+    : `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-01`;
+}
+// Tah do stran v Objednávkách: po kalendáři = měsíce, po seznamu dne = dny
+function navazTahObjednavky() {
+  const v = $('#v-objednavky');
+  let x0 = null, y0 = 0, t0 = 0, dx = 0, smer = null, oblast = null, el = null;
+  v.addEventListener('touchstart', e => {
+    x0 = null;
+    if (e.touches.length !== 1 || $('.modal-bg')) return;
+    const t = e.touches[0];
+    if (t.clientX < 30 || t.clientX > innerWidth - 12) return; // okraj patří tahu „zpět“
+    const kal = e.target.closest('.kal-mrizka, .kal-hlava, .kal-legenda');
+    oblast = kal ? 'mesic' : 'den';
+    el = oblast === 'mesic' ? $('.kal-mrizka', v) : $('.osa', v);
+    if (!el) return;
+    x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); dx = 0; smer = null;
+  }, { passive: true });
+  v.addEventListener('touchmove', e => {
+    if (x0 == null) return;
+    const t = e.touches[0]; dx = t.clientX - x0; const dy = t.clientY - y0;
+    if (!smer) { if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return; smer = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y'; }
+    if (smer !== 'x') return;
+    el.style.transition = 'none';
+    el.style.transform = `translateX(${dx * 0.5}px)`;
+    el.style.opacity = String(1 - Math.min(0.4, Math.abs(dx) / 500));
+  }, { passive: true });
+  const konec = () => {
+    if (x0 == null) return; x0 = null;
+    if (smer !== 'x') return;
+    const prejit = Math.abs(dx) > 70 || (Math.abs(dx) > 35 && Date.now() - t0 < 250);
+    el.style.transition = 'transform .18s ease-out, opacity .18s'; el.style.transform = ''; el.style.opacity = '';
+    if (!prejit) return;
+    const krok = dx < 0 ? 1 : -1;
+    if (oblast === 'mesic') posunMesic(krok); else objDen = denPosun(objDen, krok);
+    kresliObjednavky().then(() => {
+      const cil = oblast === 'mesic' ? $('.kal-mrizka', v) : $('.osa', v);
+      if (cil) { cil.classList.add(krok > 0 ? 'jede-zprava' : 'jede-zleva'); setTimeout(() => cil.classList.remove('jede-zprava', 'jede-zleva'), 300); }
+    });
+    if (navigator.vibrate) navigator.vibrate(8);
+  };
+  v.addEventListener('touchend', konec);
+  v.addEventListener('touchcancel', konec);
 }
 
 // Formulář objednávky; vrací true po uložení/smazání
@@ -1489,60 +1528,6 @@ async function pruvodceOstry() {
   kresli();
 }
 
-// Tah do stran = přepnutí záložky (Úkon ↔ Objednávky ↔ Zákaznice ↔ Přehled)
-const PORADI_TABU = ['pokladna', 'objednavky', 'zakaznice', 'prehled'];
-function navazTahZalozky() {
-  const main = $('main');
-  let x0 = null, y0 = 0, t0 = 0, dx = 0, smer = null, pohled = null;
-  const index = () => PORADI_TABU.indexOf(aktTab === 'doklady' ? 'prehled' : aktTab);
-  main.addEventListener('touchstart', e => {
-    x0 = null;
-    if (e.touches.length !== 1 || $('.modal-bg') || index() < 0) return;
-    if ($('#v-pokladna').classList.contains('kosik-otevren')) return;
-    const t = e.touches[0];
-    if (t.clientX < 30 || t.clientX > innerWidth - 12) return; // okraje patří tahu „zpět“ a systému
-    if (e.target.closest('input,textarea,select,.cipy')) return;
-    x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); dx = 0; smer = null;
-    pohled = $('#v-' + aktTab);
-  }, { passive: true });
-  main.addEventListener('touchmove', e => {
-    if (x0 == null) return;
-    const t = e.touches[0];
-    dx = t.clientX - x0; const dy = t.clientY - y0;
-    if (!smer) {
-      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-      smer = Math.abs(dx) > Math.abs(dy) * 1.4 ? 'x' : 'y';
-    }
-    if (smer !== 'x') return;
-    const i = index(), kraj = (dx > 0 && i === 0) || (dx < 0 && i === PORADI_TABU.length - 1);
-    const posun = kraj ? dx * 0.15 : dx * 0.45;
-    pohled.style.transition = 'none';
-    pohled.style.transform = `translateX(${posun}px)`;
-    pohled.style.opacity = String(1 - Math.min(0.35, Math.abs(posun) / 600));
-  }, { passive: true });
-  const konec = () => {
-    if (x0 == null) return;
-    const v = pohled; x0 = null;
-    if (smer !== 'x') return;
-    const rychle = Math.abs(dx) > 40 && Date.now() - t0 < 250;
-    const i = index(), cil = dx < 0 ? i + 1 : i - 1;
-    v.style.transition = 'transform .2s ease-out, opacity .2s';
-    v.style.transform = ''; v.style.opacity = '';
-    setTimeout(() => { v.style.transition = ''; }, 220);
-    if ((Math.abs(dx) > 80 || rychle) && cil >= 0 && cil < PORADI_TABU.length) {
-      v.style.transition = ''; v.style.transform = ''; v.style.opacity = '';
-      prepni(PORADI_TABU[cil]);
-      const novy = $('#v-' + aktTab);
-      novy.classList.remove('prijezd-zprava', 'prijezd-zleva'); void novy.offsetWidth;
-      novy.classList.add(dx < 0 ? 'prijezd-zprava' : 'prijezd-zleva');
-      setTimeout(() => novy.classList.remove('prijezd-zprava', 'prijezd-zleva'), 300);
-      if (navigator.vibrate) navigator.vibrate(8);
-    }
-  };
-  main.addEventListener('touchend', konec);
-  main.addEventListener('touchcancel', konec);
-}
-
 // Klávesnice na telefonu: dialogy se posunou nad ni, ať nejsou překryté
 function hlidejKlavesnici() {
   const vv = window.visualViewport; if (!vv) return;
@@ -1563,13 +1548,22 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.19.0';
+const VERZE = '1.20.1';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
   await nactiQr();
   navazPokladnu();
-  $('nav').onclick = e => { const b = e.target.closest('button[data-tab]'); if (b) prepni(b.dataset.tab); };
+  $('nav').onclick = e => {
+    const b = e.target.closest('button[data-tab]'); if (!b) return;
+    // opakované klepnutí na Objednávky = skok na dnešek
+    if (b.dataset.tab === 'objednavky' && aktTab === 'objednavky') {
+      if (objDen !== dnes()) { objDen = dnes(); kresliObjednavky().then(() => { const o = $('#v-objednavky .osa'); if (o) { o.classList.add('jede-zleva'); setTimeout(() => o.classList.remove('jede-zleva'), 300); } }); }
+      $('#v-objednavky').scrollTop = 0; $('main').scrollTop = 0;
+      return;
+    }
+    prepni(b.dataset.tab);
+  };
   $('#hl-nastaveni').onclick = () => prepni('nastaveni');
   $('#nav-plus').onclick = nabidkaPlus;
   $('#dokl-den').onchange = kresliDoklady;
@@ -1581,7 +1575,7 @@ async function start() {
   history.replaceState({ tab: 'pokladna' }, '');
   prepni('pokladna', false);
   navazTahZpet();
-  navazTahZalozky();
+  navazTahObjednavky();
   hlidejKlavesnici();
   aktualizujStavEet();
   TISK.obnovSpojeni();
