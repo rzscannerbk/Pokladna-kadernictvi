@@ -817,8 +817,9 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.11.1';
+const VERZE = '1.12.0';
 async function start() {
+  const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
   await nactiQr();
   navazPokladnu();
