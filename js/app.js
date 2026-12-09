@@ -162,10 +162,54 @@ let platba = 'hotove';
 let kosikZak = null;   // {id, jmeno} vybraná zákaznice
 let kosikObj = null;   // id objednávky, ze které se markuje
 
-function kresliPokladnu() {
-  $('#sluzby').innerHTML = N.cenik.map((s, i) =>
-    `<button class="sluzba" data-i="${i}"><span>${esc(s.nazev)}</span><b>${cena(s.cena)}</b></button>`).join('')
-    + `<button class="sluzba vlastni" data-vlastni><span>+ Vlastní položka</span><b>zadat cenu</b></button>`;
+// Ikona úkonu podle názvu
+const IKONY_UKONU = [
+  [/d[eě]t/i, '<circle cx="12" cy="7" r="3.5"/><path d="M6 21c.6-3.6 3-5.5 6-5.5s5.4 1.9 6 5.5"/><path d="M10 3.6c1-.8 2.6-.9 3.6 0"/>'],
+  [/fouk|myt|fén|fen/i, '<path d="M4 6h9a4 4 0 0 1 0 8H4z"/><path d="M8 14l-1 7h3l1-7"/><path d="M17 9h4M17 12h3"/>'],
+  [/barv|tón|ton/i, '<path d="M12 3c3.5 4.3 6 7.6 6 10.8A6 6 0 0 1 6 13.8C6 10.6 8.5 7.3 12 3z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/>'],
+  [/mel[ií]r|balay|odbarv/i, '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'],
+  [/trval|vln|kudrn/i, '<path d="M4 7c2.5-2 5.5 2 8 0s5.5 2 8 0M4 12c2.5-2 5.5 2 8 0s5.5 2 8 0M4 17c2.5-2 5.5 2 8 0s5.5 2 8 0"/>'],
+  [/účes|uces|společ|svateb|drdol/i, '<path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/>'],
+  [/vous|holen/i, '<path d="M5 9c0 6 3 10 7 10s7-4 7-10"/><path d="M9 13c1 .8 2 1 3 1s2-.2 3-1"/><path d="M5 9h14"/>'],
+  [/regener|kúr|kur|masáž|masaz|péče|pece/i, '<path d="M5 19c0-8 5-14 14-14 0 9-6 14-14 14z"/><path d="M5 19 13 11"/>'],
+];
+const IKONA_NUZKY = '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>';
+const ikonaUkonu = n => { const x = IKONY_UKONU.find(([re]) => re.test(n)); return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${x ? x[1] : IKONA_NUZKY}</svg>`; };
+
+// Nejčastější úkony za posledních 90 dní (podle dokladů); bez historie první tři z ceníku
+async function nejcastejsiUkony() {
+  const od = Date.now() - 90 * 864e5, pocty = {};
+  for (const d of await doklady.all()) {
+    if (d.storno || Date.parse(d.cas) < od) continue;
+    for (const p of d.polozky) pocty[p.nazev] = (pocty[p.nazev] || 0) + (p.mnozstvi || 1);
+  }
+  const indexy = N.cenik.map((_, i) => i);
+  const serazene = indexy.filter(i => pocty[N.cenik[i].nazev] > 0).sort((a, b) => pocty[N.cenik[b].nazev] - pocty[N.cenik[a].nazev]);
+  for (const i of indexy) if (serazene.length < 3 && !serazene.includes(i)) serazene.push(i);
+  return serazene.slice(0, Math.min(3, N.cenik.length));
+}
+// Objednávka, která právě probíhá nebo je dnes nejblíž
+async function naRade() {
+  const dnesni = (await objednavky.all()).filter(o => o.datum === dnes() && o.stav !== 'zruseno');
+  const ted = new Date(), m = ted.getHours() * 60 + ted.getMinutes();
+  const cekajici = dnesni.filter(o => o.stav !== 'hotovo' && naMin(o.cas) + (o.delka || 60) > m).sort((a, b) => naMin(a.cas) - naMin(b.cas));
+  return { o: cekajici[0] || null, hotovo: dnesni.filter(o => o.stav === 'hotovo').length, celkem: dnesni.length, ted: cekajici[0] ? naMin(cekajici[0].cas) <= m : false };
+}
+
+async function kresliPokladnu() {
+  const [top, rada] = await Promise.all([nejcastejsiUkony(), naRade()]);
+  const o = rada.o, jm = o ? ((o.zakaznice && o.zakaznice.jmeno) || o.jmeno || 'Bez jména') : '';
+  const zbytek = N.cenik.map((_, i) => i).filter(i => !top.includes(i));
+  $('#sluzby').innerHTML = `
+    ${o ? `<div class="na-rade">
+      <span class="av">${esc(inicialy(jm))}</span>
+      <div class="nr-t"><small>${rada.ted ? 'Teď na řadě' : 'Další na řadě'} · ${esc(o.cas)}</small><b>${esc(jm)}</b><span>${esc((o.ukony || []).join(' + ') || 'bez úkonu')}</span></div>
+      <button class="nr-tl" data-markuj="${o.id}">Namarkovat</button></div>` : ''}
+    <div class="uk-hlava"><b>Nejčastější</b>${rada.celkem ? `<small>dnes ${rada.hotovo} / ${rada.celkem} hotovo</small>` : ''}</div>
+    <div class="uk-top">${top.map(i => { const x = N.cenik[i]; return `<button class="uk-velky" data-i="${i}">${ikonaUkonu(x.nazev)}<span>${esc(x.nazev)}</span><b>${cena(x.cena)}</b></button>`; }).join('')}</div>
+    <div class="uk-hlava"><b>Další úkony</b></div>
+    <div class="uk-mrizka">${zbytek.map(i => { const x = N.cenik[i]; return `<button class="uk-maly" data-i="${i}"><span>${esc(x.nazev)}</span><b>${cena(x.cena)}</b></button>`; }).join('')}
+      <button class="uk-maly vlastni" data-vlastni><span>+ Vlastní položka</span><b>cena</b></button></div>`;
   kresliKosik();
 }
 
@@ -335,6 +379,7 @@ function navazPokladnu() {
   $('#kosik-zpet').onclick = () => otevriKosik(false);
   $('#sluzby').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.markuj) return namarkujObjednavku(b.dataset.markuj);
     if (b.dataset.vlastni !== undefined) {
       pridejVlastni(b);
     } else {
@@ -776,6 +821,7 @@ CLOUD.priZmene(async (typ, data) => {
     if (aktTab === 'zakaznice' && !$('.modal-bg')) ukazZakaznice((history.state && history.state.zak) || null);
   } else if (typ === 'objednavky') {
     if (aktTab === 'objednavky' && !$('.modal-bg')) kresliObjednavky();
+    else if (aktTab === 'pokladna' && !$('.modal-bg')) kresliPokladnu();
   } else if (typ === 'reset') {
     // na jiném zařízení proběhl přechod na ostrý provoz → smazat testovací doklady i tady
     if (data && data.cas > ((await kv.get('reset-test')) || 0)) {
@@ -1439,7 +1485,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.16.0';
+const VERZE = '1.17.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
@@ -1464,6 +1510,7 @@ async function start() {
   window.addEventListener('online', zpracujFrontu);
   setInterval(zpracujFrontu, 60000);
   setInterval(autoUzaverka, 60000);
+  setInterval(() => { if (aktTab === 'pokladna' && !$('.modal-bg') && document.visibilityState === 'visible') kresliPokladnu(); }, 60000);
   setTimeout(autoUzaverka, 5000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(autoUzaverka, 1500); });
   setTimeout(zpracujFrontu, 3000);
