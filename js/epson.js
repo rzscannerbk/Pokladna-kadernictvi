@@ -103,5 +103,14 @@ export async function posli(host, inner) {
   };
 }
 
+// Je tiskárna na síti? (rychlý dotaz, 3 s)
+export async function dostupna(host) {
+  const h = String(host || '').trim(); if (!h) return false;
+  const u = (/^https?:\/\//i.test(h) ? h.replace(/\/+$/, '') : 'https://' + h) + '/';
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 3000);
+  try { await fetch(u, { mode: 'no-cors', cache: 'no-store', signal: c.signal }); return true; }
+  catch (e) { return false; } finally { clearTimeout(t); }
+}
+
 export const tiskni = (host, R) => posli(host, radkyNaEpos(R));
 export const test = host => posli(host, tx('Test spojení – Pokladna Kadeřnictví\n', { align: 'center' }) + '<feed unit="40"/>');

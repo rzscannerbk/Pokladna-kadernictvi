@@ -27,7 +27,7 @@ const VYCHOZI = {
     { nazev: 'Úprava vousů', cena: 150 }, { nazev: 'Regenerace vlasů', cena: 200 },
   ],
   eet: { prostredi: 'playground', idJednotky: '1', idPokl: 'TABLET1', overovaciRezim: false },
-  tisk: { zpusob: 'bluetooth', automaticky: true, epsonIp: EPSON.VYCHOZI_IP },
+  tisk: { zpusob: 'bluetooth', automaticky: true, epsonIp: EPSON.VYCHOZI_IP, autoUzaverka: true, autoCas: '22:00' },
 };
 let N; // aktuální nastavení
 async function nactiNastaveni() {
@@ -499,7 +499,60 @@ async function kresliPrehled() {
       `<tr><td>${esc(n)}</td><td>${v.ks}×</td><td>${cena(v.kc)}</td></tr>`).join('') || '<tr><td>Žádné tržby</td></tr>'}</table>`;
 }
 async function tiskUzaverky() {
-  const den = $('#preh-den').value || dnes();
+  await tiskniRadky(await radkyUzaverky($('#preh-den').value || dnes()));
+}
+
+// ---------------- Automatická denní uzávěrka ----------------
+const denPosun = (den, n) => { const [r, m, d] = den.split('-').map(Number); return lokalniDen(new Date(r, m - 1, d + n, 12).toISOString()); };
+// Tisk bez dotazů: vrací true jen když tiskárna opravdu přijala data
+async function tiskniPotichu(R) {
+  if (N.tisk.zpusob === 'epson') {
+    if (!(await EPSON.dostupna(N.tisk.epsonIp))) return false;
+    return (await EPSON.tiskni(N.tisk.epsonIp, R)).ok;
+  }
+  if (N.tisk.zpusob === 'bluetooth' && TISK.podporovano()) {
+    try { await TISK.tiskniCanvas(uctenkaNaCanvas(R)); return true; } catch (e) { return false; }
+  }
+  return false; // systémový tisk vyžaduje klepnutí
+}
+let autoBezi = false, autoHlaseno = false;
+async function autoUzaverka() {
+  if (!N.tisk.autoUzaverka || autoBezi) return;
+  autoBezi = true;
+  try {
+    let posledni = await kv.get('uzaverka-posledni');
+    if (!posledni) { posledni = denPosun(dnes(), -1); await kv.set('uzaverka-posledni', posledni); }
+    const ted = new Date();
+    const [hh, mm] = String(N.tisk.autoCas || '22:00').split(':').map(Number);
+    const poCase = ted.getHours() * 60 + ted.getMinutes() >= hh * 60 + (mm || 0);
+    const doDne = poCase ? dnes() : denPosun(dnes(), -1);
+    let den = denPosun(posledni, 1);
+    const nejdrive = denPosun(doDne, -6); // nejvýš 7 dní zpět
+    if (den < nejdrive) den = nejdrive;
+    if (den > doDne) return;
+    const sDoklady = new Set((await doklady.all()).map(d => lokalniDen(d.cas)));
+    for (; den <= doDne; den = denPosun(den, 1)) {
+      if (sDoklady.has(den)) {
+        const ok = await tiskniPotichu(await radkyUzaverky(den));
+        if (!ok) {
+          if (!autoHlaseno) {
+            autoHlaseno = true;
+            toast(N.tisk.zpusob === 'system'
+              ? `Uzávěrka za ${new Date(den).toLocaleDateString('cs-CZ')} čeká – vytiskněte ji v Přehledu.`
+              : `Uzávěrka za ${new Date(den).toLocaleDateString('cs-CZ')} čeká na tiskárnu, vytiskne se po připojení.`, 'varovani');
+          }
+          return;
+        }
+        autoHlaseno = false;
+        toast(`Uzávěrka za ${new Date(den).toLocaleDateString('cs-CZ')} vytištěna`, 'ok');
+      }
+      await kv.set('uzaverka-posledni', den);
+    }
+  } catch (e) { /* zkusí se znovu za minutu */ }
+  finally { autoBezi = false; }
+}
+
+async function radkyUzaverky(den) {
   const s = await souhrnDne(den);
   const R = [];
   const t = (text, o = {}) => R.push({ typ: 'text', text, ...o });
@@ -524,7 +577,7 @@ async function tiskUzaverky() {
   if (s.cekaEet) { R.push({ typ: 'cara' }); t(`Nepotvrzeno v EET: ${s.cekaEet}`, { bold: true }); }
   t('Vytištěno ' + casText(new Date().toISOString()), { size: 18 });
   R.push({ typ: 'mezera', h: 20 });
-  await tiskniRadky(R);
+  return R;
 }
 
 // ================= NASTAVENÍ =================
@@ -586,6 +639,9 @@ async function kresliNastaveni() {
       <option value="epson" ${N.tisk.zpusob === 'epson' ? 'selected' : ''}>Epson TM-P20II přes Wi-Fi (i iPhone)</option>
       <option value="system" ${N.tisk.zpusob === 'system' ? 'selected' : ''}>Systémový tisk Androidu</option></select></label>
     <label class="prep"><input type="checkbox" data-t="automaticky" ${N.tisk.automaticky ? 'checked' : ''}> Tisknout účtenku automaticky po zaplacení</label>
+    <div class="dva"><label class="prep"><input type="checkbox" data-t="autoUzaverka" ${N.tisk.autoUzaverka ? 'checked' : ''}> Automatická denní uzávěrka</label>
+    <label>Čas uzávěrky<input type="time" data-t="autoCas" value="${esc(N.tisk.autoCas || '22:00')}"></label></div>
+    <p class="info">Vytiskne se v nastavený čas, pokud je pokladna otevřená. Jinak hned při dalším otevření, jakmile je tiskárna dostupná (nejvýš 7 dní zpětně, jen dny s doklady).</p>
     ${N.tisk.zpusob === 'epson' ? `
     <label>IP adresa tiskárny<input data-t="epsonIp" inputmode="decimal" value="${esc(N.tisk.epsonIp)}"></label>
     <p class="info">1) Připoj zařízení na Wi-Fi tiskárny „DIRECT-TM-P20II-…“. 2) Jednou otevři v prohlížeči
@@ -634,6 +690,8 @@ function navazNastaveni() {
     } else if (t.dataset.e === 'overovaciRezim') N.eet.overovaciRezim = t.checked;
     else if (t.dataset.t === 'zpusob') { N.tisk.zpusob = t.value; await ulozNastaveni(); return kresliNastaveni(); }
     else if (t.dataset.t === 'automaticky') N.tisk.automaticky = t.checked;
+    else if (t.dataset.t === 'autoUzaverka') { N.tisk.autoUzaverka = t.checked; if (t.checked) await kv.set('uzaverka-posledni', denPosun(dnes(), -1)); }
+    else if (t.dataset.t === 'autoCas') N.tisk.autoCas = t.value || '22:00';
     else if (t.dataset.q === 'jenPrevod') N.firma.qrJenPrevod = t.checked;
     else if (t.dataset.q === 'logo') N.firma.logoNaUctence = t.checked;
     else if (t.id === 'qr-soubor') {
@@ -751,7 +809,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.9.0';
+const VERZE = '1.10.0';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
@@ -769,6 +827,9 @@ async function start() {
   TISK.obnovSpojeni();
   window.addEventListener('online', zpracujFrontu);
   setInterval(zpracujFrontu, 60000);
+  setInterval(autoUzaverka, 60000);
+  setTimeout(autoUzaverka, 5000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(autoUzaverka, 1500); });
   setTimeout(zpracujFrontu, 3000);
   if ('serviceWorker' in navigator) {
     // Nová verze se po instalaci načte sama (jednou), bez ručního zavírání.
