@@ -199,7 +199,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
   var u = document.getElementById('uvod'), hotovo = false;
   function skryj() { if (hotovo) return; hotovo = true; u.classList.add('pryc'); setTimeout(function () { u.remove(); }, 500); }
   var rm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  setTimeout(skryj, rm ? 900 : 2900);
+  setTimeout(skryj, rm ? 900 : 4000);
   u.addEventListener('click', skryj);
 })();
 </script>
