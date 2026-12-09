@@ -29,6 +29,11 @@ header .znacka{height:34px;width:auto;flex:none}
 button{color:inherit}
 main{flex:1;overflow:auto;position:relative}
 .pohled[hidden]{display:none!important}
+.pohled.prijezd-zprava{animation:prijezdZprava .26s cubic-bezier(.2,.8,.3,1)}
+.pohled.prijezd-zleva{animation:prijezdZleva .26s cubic-bezier(.2,.8,.3,1)}
+@keyframes prijezdZprava{from{transform:translateX(40%);opacity:0}}
+@keyframes prijezdZleva{from{transform:translateX(-40%);opacity:0}}
+main{overflow-x:hidden}
 nav{display:flex;background:#fff;border-top:1px solid var(--cara);padding-bottom:max(2px,calc(env(safe-area-inset-bottom) - 22px))}
 nav button{flex:1;border:0;background:none;padding:8px 4px 6px;font:inherit;font-size:13px;color:var(--sede);display:flex;flex-direction:column;align-items:center;gap:2px}
 nav button svg{width:24px;height:24px}

@@ -1465,6 +1465,60 @@ async function pruvodceOstry() {
   kresli();
 }
 
+// Tah do stran = přepnutí záložky (Úkon ↔ Objednávky ↔ Zákaznice ↔ Přehled)
+const PORADI_TABU = ['pokladna', 'objednavky', 'zakaznice', 'prehled'];
+function navazTahZalozky() {
+  const main = $('main');
+  let x0 = null, y0 = 0, t0 = 0, dx = 0, smer = null, pohled = null;
+  const index = () => PORADI_TABU.indexOf(aktTab === 'doklady' ? 'prehled' : aktTab);
+  main.addEventListener('touchstart', e => {
+    x0 = null;
+    if (e.touches.length !== 1 || $('.modal-bg') || index() < 0) return;
+    if ($('#v-pokladna').classList.contains('kosik-otevren')) return;
+    const t = e.touches[0];
+    if (t.clientX < 30 || t.clientX > innerWidth - 12) return; // okraje patří tahu „zpět“ a systému
+    if (e.target.closest('input,textarea,select,.tyden,.cipy')) return;
+    x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); dx = 0; smer = null;
+    pohled = $('#v-' + aktTab);
+  }, { passive: true });
+  main.addEventListener('touchmove', e => {
+    if (x0 == null) return;
+    const t = e.touches[0];
+    dx = t.clientX - x0; const dy = t.clientY - y0;
+    if (!smer) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      smer = Math.abs(dx) > Math.abs(dy) * 1.4 ? 'x' : 'y';
+    }
+    if (smer !== 'x') return;
+    const i = index(), kraj = (dx > 0 && i === 0) || (dx < 0 && i === PORADI_TABU.length - 1);
+    const posun = kraj ? dx * 0.15 : dx * 0.45;
+    pohled.style.transition = 'none';
+    pohled.style.transform = `translateX(${posun}px)`;
+    pohled.style.opacity = String(1 - Math.min(0.35, Math.abs(posun) / 600));
+  }, { passive: true });
+  const konec = () => {
+    if (x0 == null) return;
+    const v = pohled; x0 = null;
+    if (smer !== 'x') return;
+    const rychle = Math.abs(dx) > 40 && Date.now() - t0 < 250;
+    const i = index(), cil = dx < 0 ? i + 1 : i - 1;
+    v.style.transition = 'transform .2s ease-out, opacity .2s';
+    v.style.transform = ''; v.style.opacity = '';
+    setTimeout(() => { v.style.transition = ''; }, 220);
+    if ((Math.abs(dx) > 80 || rychle) && cil >= 0 && cil < PORADI_TABU.length) {
+      v.style.transition = ''; v.style.transform = ''; v.style.opacity = '';
+      prepni(PORADI_TABU[cil]);
+      const novy = $('#v-' + aktTab);
+      novy.classList.remove('prijezd-zprava', 'prijezd-zleva'); void novy.offsetWidth;
+      novy.classList.add(dx < 0 ? 'prijezd-zprava' : 'prijezd-zleva');
+      setTimeout(() => novy.classList.remove('prijezd-zprava', 'prijezd-zleva'), 300);
+      if (navigator.vibrate) navigator.vibrate(8);
+    }
+  };
+  main.addEventListener('touchend', konec);
+  main.addEventListener('touchcancel', konec);
+}
+
 // Klávesnice na telefonu: dialogy se posunou nad ni, ať nejsou překryté
 function hlidejKlavesnici() {
   const vv = window.visualViewport; if (!vv) return;
@@ -1485,7 +1539,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.17.0';
+const VERZE = '1.18.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
@@ -1503,6 +1557,7 @@ async function start() {
   history.replaceState({ tab: 'pokladna' }, '');
   prepni('pokladna', false);
   navazTahZpet();
+  navazTahZalozky();
   hlidejKlavesnici();
   aktualizujStavEet();
   TISK.obnovSpojeni();
