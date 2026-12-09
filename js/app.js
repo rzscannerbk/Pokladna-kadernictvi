@@ -932,6 +932,12 @@ async function kresliNastaveni() {
     <div class="radek-tl vlevo"><button class="tl" id="exp-pdf">Export do PDF</button><button class="tl" id="exp-xlsx">Export do Excelu (xlsx)</button></div>
   </div></details>
 
+  ${N.eet.prostredi !== 'produkce' ? `<details class="karta-n" data-k="testdata" ${otevreneKarty.has('testdata') ? 'open' : ''}><summary><span>Testovací data</span><small>na zkoušení</small></summary><div class="karta-obsah">
+    <p class="info">Naplní pokladnu smyšlenými zákaznicemi a objednávkami na prosinec a leden (jen pracovní dny, 8–18 h, různě vytížené). Všechna jsou označená jako testovací a jedním tlačítkem se zase odstraní. Doklady ani EET se nezakládají.</p>
+    <p class="info" id="test-stav"></p>
+    <div class="radek-tl vlevo"><button class="tl" id="test-naplnit">Naplnit testovacími daty</button><button class="tl cervene" id="test-smazat">Odstranit testovací data</button></div>
+  </div></details>` : ''}
+
   <details class="karta-n" data-k="zaloha" ${otevreneKarty.has('zaloha') ? 'open' : ''}><summary><span>Záloha dat</span><small>stáhnout / obnovit</small></summary><div class="karta-obsah">
     <p class="info">Soubor se všemi doklady, zákaznicemi, objednávkami a nastavením. Hodí se i při přihlášení do cloudu.</p>
     <div class="radek-tl vlevo"><button class="tl" id="zaloha-stahnout">Stáhnout zálohu</button>
@@ -1070,6 +1076,26 @@ function navazNastaveni() {
   });
 
   $('#zaloha-stahnout').onclick = stahniZalohu;
+  if ($('#test-naplnit')) {
+    const stav = async () => {
+      const z = (await zakaznice.all()).filter(x => x.test).length, o = (await objednavky.all()).filter(x => x.test).length;
+      $('#test-stav').textContent = z || o ? `Teď je v pokladně ${z} testovacích zákaznic a ${o} testovacích objednávek.` : 'Testovací data teď v pokladně nejsou.';
+    };
+    stav();
+    $('#test-naplnit').onclick = async e => {
+      const t = e.currentTarget;
+      if ((await zakaznice.all()).some(x => x.test) && !(await potvrd('Testovací data už v pokladně jsou. Nahradit je novými?'))) return;
+      t.disabled = true; t.textContent = 'Plním…';
+      await smazTestovaciData();
+      const r = await naplnTestovaciData();
+      t.disabled = false; t.textContent = 'Naplnit testovacími daty';
+      toast(`Přidáno ${r.zak} zákaznic a ${r.obj} objednávek`, 'ok'); stav();
+    };
+    $('#test-smazat').onclick = async () => {
+      if (!(await potvrd('Odstranit všechny testovací zákaznice a objednávky? Skutečná data zůstanou.'))) return;
+      const r = await smazTestovaciData(); toast(`Odstraněno ${r.zak} zákaznic a ${r.obj} objednávek`, 'ok'); stav();
+    };
+  }
   const pr = $('#pruvodce'); if (pr) pr.onclick = pruvodceOstry;
   $('#zaloha-obnovit').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -1431,6 +1457,69 @@ async function namarkujObjednavku(id) {
   toast(`Namarkováno: ${(o.zakaznice && o.zakaznice.jmeno) || ''}`, 'ok');
 }
 
+// ================= TESTOVACÍ DATA =================
+async function smazTestovaciData() {
+  let zak = 0, obj = 0;
+  for (const z of (await zakaznice.all()).filter(x => x.test)) { await zakaznice.smaz(z.id); zak++; }
+  for (const o of (await objednavky.all()).filter(x => x.test)) { await objednavky.smaz(o.id); obj++; }
+  return { zak, obj };
+}
+async function naplnTestovaciData() {
+  let sem = 20261209; // stále stejná „náhoda“
+  const nah = () => ((sem = (sem * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const vyber = a => a[Math.floor(nah() * a.length)];
+  const ZENY = ['Jana Nováková', 'Marie Kučerová', 'Eva Dvořáková', 'Lenka Procházková', 'Petra Černá', 'Kateřina Veselá', 'Hana Horáková', 'Lucie Němcová',
+    'Veronika Pokorná', 'Tereza Marková', 'Martina Benešová', 'Zuzana Fialová', 'Michaela Kopecká', 'Alena Šimková', 'Ivana Kolářová', 'Monika Urbanová', 'Simona Krejčí', 'Barbora Malá'];
+  const MUZI = ['Petr Svoboda', 'Jan Dvořák', 'Tomáš Novotný', 'Martin Král', 'Jiří Růžička', 'František Dohnalík'];
+  const DETI = ['Adélka Nováková', 'Kubík Svoboda'];
+  const POZN = ['Citlivá pokožka – ochranný krém.', 'Nechce krátké vlasy, jen zastřihnout konce.', 'Alergie na PPD – jen barvy bez PPD.', 'Ráda si povídá, kafe bez cukru.',
+    'Jemné vlasy, objem foukáním.', 'Chodí pravidelně každých 6 týdnů.', '', '', ''];
+  const BARVY = [['7.1 + 8.0 (1 : 1)', '6 %, 1 : 1,5', '35 min'], ['6.0', '9 %, 1 : 1', '30 min'], ['9.12 + 10.1', '6 %, 1 : 2', '40 min'], ['5.4 + 6.4', '6 %, 1 : 1', '35 min'], ['8.3 + 9.0', '3 %, 1 : 2', '25 min']];
+  const telefon = () => '7' + String(Math.floor(nah() * 1e8)).padStart(8, '0').replace(/(\d{2})(\d{3})(\d{3})/, '$1 $2 $3');
+  const uk = n => N.cenik.find(c => c.nazev === n) ? n : null;
+  const zakaznicky = [];
+  for (const [jm, typ] of [...ZENY.map(j => [j, 'z']), ...MUZI.map(j => [j, 'm']), ...DETI.map(j => [j, 'd'])]) {
+    const rec = [];
+    if (typ === 'z' && nah() < 0.55) {
+      const b = vyber(BARVY);
+      rec.push({ id: noveIdTest(), datum: `2026-${String(8 + Math.floor(nah() * 4)).padStart(2, '0')}-${String(1 + Math.floor(nah() * 27)).padStart(2, '0')}`, barva: b[0], oxidant: b[1], doba: b[2], poznamka: nah() < 0.5 ? 'Odrosty cca 3 cm, konce přetáhnout posledních 10 min.' : '' });
+    }
+    const z = await zakaznice.put({ jmeno: jm, telefon: telefon(), poznamka: typ === 'z' ? vyber(POZN) : '', od: new Date(2020 + Math.floor(nah() * 6), Math.floor(nah() * 12), 1).toISOString(), receptury: rec, test: true });
+    zakaznicky.push({ ...z, typ });
+  }
+  // úkony podle typu zákaznice: [úkony, délka v min]
+  const NABIDKA = {
+    z: [[['Dámský střih'], 45], [['Barvení', 'Dámský střih'], 150], [['Melír'], 120], [['Melír', 'Dámský střih'], 180], [['Mytí + foukaná'], 30], [['Trvalá'], 120], [['Společenský účes'], 60], [['Regenerace vlasů', 'Dámský střih'], 75], [['Barvení'], 90]],
+    m: [[['Pánský střih'], 30], [['Pánský střih', 'Úprava vousů'], 45], [['Úprava vousů'], 15]],
+    d: [[['Dětský střih'], 30]],
+  };
+  const DELKY = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240];
+  const dnesek = dnes();
+  let obj = 0;
+  for (let d = '2026-12-01'; d <= '2027-01-31'; d = denPosun(d, 1)) {
+    const dt = denDatum(d), den = dt.getDay();
+    if (den === 0 || den === 6) continue;                  // víkend se nepracuje
+    if (d >= '2026-12-24' && d <= '2026-12-26') continue;   // Vánoce zavřeno
+    if (d === '2027-01-01') continue;
+    const cil = vyber([0.25, 0.4, 0.55, 0.7, 0.85, 0.95, 1, 0.5, 0.3]) * (PRAC_DO - PRAC_OD); // vytíženost dne
+    let cas = PRAC_OD + (nah() < 0.5 ? 0 : 30), obsazeno = 0, pokusu = 0;
+    while (cas < PRAC_DO - 15 && obsazeno < cil && pokusu++ < 60) {
+      const z = vyber(zakaznicky);
+      let [ukony, delka] = vyber(NABIDKA[z.typ]);
+      ukony = ukony.map(uk).filter(Boolean); if (!ukony.length) continue;
+      delka = DELKY.find(x => x >= delka) || 60;
+      if (cas + delka > PRAC_DO) break;
+      const hotovo = d < dnesek;
+      await objednavky.put({ datum: d, cas: naCas(cas), delka, ukony, zakaznice: { id: z.id, jmeno: z.jmeno }, poznamka: '',
+        stav: hotovo ? 'hotovo' : 'objednano', ...(hotovo ? { zaplaceno: cenaUkonu(ukony) } : {}), test: true });
+      obj++; obsazeno += delka;
+      cas += delka + (nah() < 0.35 ? vyber([15, 30, 60]) : 0); // občas mezera
+    }
+  }
+  return { zak: zakaznicky.length, obj };
+}
+const noveIdTest = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
 // ================= ZÁLOHA =================
 async function stahniZalohu() {
   const data = { verze: 2, datum: new Date().toISOString(), nastaveni: N, doklady: await doklady.all(),
@@ -1466,14 +1555,15 @@ async function pruvodceOstry() {
     const test = vse.filter(jeTestovaci);
     const cert = await EET.nactiCertifikat();
     const ci = cert && cert.info;
-    const k1 = zalohovano || !test.length, k2 = !test.length, k3 = !!ci && !!String(N.eet.idJednotky || '').trim(), k4 = N.eet.prostredi === 'produkce';
+    const testDat = (await zakaznice.all()).filter(x => x.test).length + (await objednavky.all()).filter(x => x.test).length;
+    const k1 = zalohovano || !test.length, k2 = !test.length && !testDat, k3 = !!ci && !!String(N.eet.idJednotky || '').trim(), k4 = N.eet.prostredi === 'produkce';
     const rok = new Date().getFullYear();
     const krok = (n, hotovo, nadpis, obsah) => `<div class="krok ${hotovo ? 'hotovo' : ''}"><span class="krok-c">${hotovo ? '✓' : n}</span><div><b>${nadpis}</b>${obsah}</div></div>`;
     $('#pr-obsah', m.el).innerHTML = `<h3>Přechod na ostrý provoz</h3>
       ${krok(1, k1, 'Záloha testovacích dat', zalohovano ? '<small>Záloha stažena.</small>'
         : `<small>${test.length} testovacích dokladů. Stáhněte si je pro jistotu do souboru.</small><div class="radek-tl vlevo"><button class="tl sede" id="pr-zaloha">Stáhnout zálohu</button></div>`)}
       ${krok(2, k2, 'Smazat testovací doklady', k2 ? `<small>Hotovo – číslování začne od ${rok}-000001.</small>`
-        : `<small>Smaže ${test.length} dokladů z testovacího prostředí ve všech zařízeních a vynuluje číslování. Zákaznice, objednávky a nastavení zůstanou.</small><div class="radek-tl vlevo"><button class="tl cervene" id="pr-smazat" ${k1 ? '' : 'disabled'}>Smazat testovací doklady</button></div>`)}
+        : `<small>Smaže ${test.length} dokladů z testovacího prostředí ve všech zařízeních a vynuluje číslování. Odstraní i zákaznice a objednávky vytvořené tlačítkem „Naplnit testovacími daty“. Skutečné zákaznice, objednávky a nastavení zůstanou.</small><div class="radek-tl vlevo"><button class="tl cervene" id="pr-smazat" ${k1 ? '' : 'disabled'}>Smazat testovací data</button></div>`)}
       ${krok(3, k3, 'Ostrý certifikát a provozovna', `<small>Certifikát a číslo provozovny vygenerujete v DIS+ (MOJE daně → EET). Testovací certifikát z Playgroundu v ostrém provozu nefunguje.</small>
         ${ci ? `<small class="cert-ok">Nahraný certifikát: <b>${esc(ci.eic || '?')}</b> · vydal ${esc(ci.issuer)} · platný do ${new Date(ci.platnyDo).toLocaleDateString('cs-CZ')}</small>` : ''}
         <label>Číslo evidenční jednotky z DIS+<input id="pr-jedn" inputmode="numeric" value="${esc(N.eet.idJednotky)}"></label>
@@ -1492,6 +1582,7 @@ async function pruvodceOstry() {
       s.disabled = true; s.textContent = 'Mažu…';
       try {
         const smazane = await smazTestovaciMistne();
+        await smazTestovaciData();
         await CLOUD.smazDoklady(smazane.map(d => d.klic));
         await CLOUD.oznamReset(Date.now());
         await kv.set('reset-test', Date.now());
@@ -1548,7 +1639,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.21.0';
+const VERZE = '1.22.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
