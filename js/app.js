@@ -593,8 +593,9 @@ function kartaCloud() {
   const pod = st.prihlasen ? 'přihlášeno' + (st.chyba ? ' · chyba' : '') : 'nepřihlášeno';
   const obsah = st.prihlasen ? `
     <p class="info">Přihlášeno jako <b>${esc(st.email)}</b>. Doklady, údaje, úkony a nastavení EET se ukládají do cloudu a sdílí se se všemi zařízeními, kde jste přihlášeni.</p>
-    <p class="info" id="cloud-stav">${cloudStavText()}</p>
-    <div class="radek-tl vlevo"><button class="tl" id="cloud-sync">Synchronizovat teď</button><button class="tl sede" id="cloud-odhlasit">Odhlásit</button></div>`
+    <div class="sync-blok" id="sync-blok"><div class="sync-pruh"><i id="sync-vypln"></i></div>
+      <p class="info sync-text"><span class="sync-ikona" id="sync-ikona"></span><span id="cloud-stav">${cloudStavText()}</span></p></div>
+    <div class="radek-tl vlevo"><button class="tl" id="cloud-sync"><span class="sync-tl-txt">Synchronizovat teď</span></button><button class="tl sede" id="cloud-odhlasit">Odhlásit</button></div>`
   : `
     <p class="info">Po přihlášení se doklady i nastavení zálohují do cloudu. Při výměně telefonu nebo smazání ikony z plochy se pak vše obnoví. Pokladna funguje i bez přihlášení a bez internetu.</p>
     <label>E-mail<input type="email" id="cloud-email" autocomplete="username" inputmode="email"></label>
@@ -619,13 +620,43 @@ function navazCloud() {
   const o = $('#cloud-odhlasit');
   if (o) o.onclick = async () => { if (await potvrd('Odhlásit z cloudu? Data v zařízení zůstanou, jen se přestanou zálohovat.')) await CLOUD.odhlasit(); };
   const sy = $('#cloud-sync');
-  if (sy) sy.onclick = () => CLOUD.odesliCekajici();
+  if (sy) sy.onclick = () => rucniSync(sy);
+}
+let syncBezi = false;
+async function rucniSync(tl) {
+  if (syncBezi) return;
+  syncBezi = true;
+  const blok = $('#sync-blok'), vypln = $('#sync-vypln'), txt = $('#cloud-stav'), ik = $('#sync-ikona');
+  const nastav = (p, t) => { if (vypln) vypln.style.width = Math.round(p * 100) + '%'; if (txt && t) txt.textContent = t; };
+  blok.className = 'sync-blok bezi'; ik.className = 'sync-ikona toci';
+  tl.disabled = true; tl.classList.remove('hotovo'); tl.innerHTML = '<span class="tocitko"></span><span class="sync-tl-txt">Synchronizuji…</span>';
+  nastav(0.02, 'Připojuji…');
+  const zacatek = Date.now();
+  try {
+    const r = await CLOUD.synchronizuj(nastav);
+    await new Promise(res => setTimeout(res, Math.max(0, 900 - (Date.now() - zacatek)))); // ať je animace vidět
+    nastav(1, 'Synchronizováno ' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }));
+    blok.className = 'sync-blok hotovo'; ik.className = 'sync-ikona fajfka';
+    tl.classList.add('hotovo'); tl.innerHTML = '<span class="sync-tl-txt">✓ Synchronizováno</span>';
+    const co = [r.odeslano ? `odesláno ${r.odeslano}` : '', r.stazeno ? `staženo ${r.stazeno}` : ''].filter(Boolean).join(', ');
+    toast('Synchronizováno ✓' + (co ? ' · ' + co : ' · vše aktuální'), 'ok');
+  } catch (e) {
+    blok.className = 'sync-blok chyba'; ik.className = 'sync-ikona'; nastav(1, '⚠ ' + e.message);
+    tl.innerHTML = '<span class="sync-tl-txt">Zkusit znovu</span>';
+    toast(e.message, 'chyba');
+  }
+  tl.disabled = false; syncBezi = false;
+  setTimeout(() => {
+    if (!tl.isConnected || syncBezi) return;
+    tl.classList.remove('hotovo'); tl.innerHTML = '<span class="sync-tl-txt">Synchronizovat teď</span>';
+    if (blok.classList.contains('hotovo')) { blok.className = 'sync-blok'; ik.className = 'sync-ikona'; }
+  }, 2800);
 }
 const vNastaveni = () => aktTab === 'nastaveni' && !$('#v-nastaveni').hidden;
 const piseSe = () => { const a = document.activeElement; return a && a.closest && a.closest('#v-nastaveni') && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
 CLOUD.priZmene(async (typ, data) => {
   if (typ === 'stav') {
-    const el = $('#cloud-stav'); if (el) el.innerHTML = cloudStavText();
+    const el = $('#cloud-stav'); if (el && !syncBezi && !$('#sync-blok.hotovo, #sync-blok.chyba')) el.innerHTML = cloudStavText();
     const sum = document.querySelector('details[data-k="cloud"] summary small');
     const prih = CLOUD.stav().prihlasen;
     if (vNastaveni() && !piseSe() && (!!$('#cloud-odhlasit') !== prih)) kresliNastaveni();
@@ -907,7 +938,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.13.0';
+const VERZE = '1.14.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();

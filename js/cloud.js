@@ -102,6 +102,45 @@ export async function odesliCekajici() {
   finally { odesilam = false; ohlas('stav'); }
 }
 
+// Ruční synchronizace s průběhem: odešle čekající doklady a stáhne vše z cloudu.
+// prubeh(podil 0–1, text) – pro animaci v nastavení
+export async function synchronizuj(prubeh = () => {}) {
+  if (!uzivatel) throw new Error('Nejste přihlášeni.');
+  if (!navigator.onLine) throw new Error('Bez připojení k internetu.');
+  while (odesilam) await new Promise(r => setTimeout(r, 200));
+  odesilam = true; ohlas('stav');
+  let odeslano = 0, stazeno = 0;
+  try {
+    prubeh(0.05, 'Připravuji…');
+    const cekaji = (await doklady.all()).filter(d => !d._sync);
+    for (const d of cekaji) {
+      const { _sync, ...data } = d;
+      await F.setDoc(F.doc(kolekce(), d.klic), cista(data));
+      await doklady.oznacOdeslany(d.klic, d.upd);
+      odeslano++;
+      prubeh(0.05 + 0.5 * odeslano / cekaji.length, `Odesílám doklady ${odeslano}/${cekaji.length}…`);
+    }
+    prubeh(0.6, 'Stahuji z cloudu…');
+    const snap = await F.getDocs(kolekce());
+    let max = (await kv.get('cloud-upd')) || 0, i = 0;
+    for (const doc of snap.docs) {
+      const d = doc.data();
+      const mistni = await doklady.get(d.klic);
+      if (!mistni || d.upd > mistni.upd) { await doklady.putZCloudu(d); stazeno++; }
+      if (d.upd > max) max = d.upd;
+      if (++i % 20 === 0) prubeh(0.6 + 0.35 * i / snap.size, 'Kontroluji doklady…');
+    }
+    await kv.set('cloud-upd', max);
+    posledniSync = new Date(); chyba = '';
+    prubeh(1, 'Hotovo');
+    if (stazeno) ohlas('doklady');
+    return { odeslano, stazeno, celkem: snap.size };
+  } catch (e) {
+    chyba = 'Synchronizace: ' + (e.code || e.message);
+    throw new Error(chyba);
+  } finally { odesilam = false; ohlas('stav'); }
+}
+
 let casovac = null;
 export function ulozNastaveni(spolecne) {
   if (!uzivatel) return;

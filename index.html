@@ -68,6 +68,19 @@ header .stav.zelena{background:#2f7a52;color:#fff}header .stav.oranzova{backgrou
 input,select,textarea,.vstup{font:inherit;padding:10px 12px;border:1.5px solid var(--cara);border-radius:10px;background:#fff;width:100%;color:inherit}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--akc)}
 .tl{border:0;background:var(--akc);color:#fff;border-radius:12px;padding:12px 18px;font:inherit;font-weight:650;cursor:pointer;display:inline-block;text-align:center}
+.sync-blok{margin:4px 0 14px}.sync-pruh{height:6px;border-radius:6px;background:#ece6f2;overflow:hidden;opacity:0;transition:opacity .25s}
+.sync-pruh i{display:block;height:100%;width:0;border-radius:6px;background:var(--akc);transition:width .35s ease,background .3s}
+.sync-blok.bezi .sync-pruh,.sync-blok.hotovo .sync-pruh,.sync-blok.chyba .sync-pruh{opacity:1}
+.sync-blok.bezi .sync-pruh i{background-image:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);background-size:60% 100%;background-repeat:no-repeat;animation:syncLesk 1.1s linear infinite}
+.sync-blok.hotovo .sync-pruh i{background:#2e9b5f}.sync-blok.chyba .sync-pruh i{background:var(--cer)}
+.sync-text{display:flex;align-items:center;gap:8px;margin-top:10px}.sync-blok.hotovo .sync-text{color:#2e7d52;font-weight:650}.sync-blok.chyba .sync-text{color:var(--cer)}
+.sync-ikona{display:none;width:20px;height:20px;flex:none}
+.sync-ikona.toci{display:block;border:2.5px solid #d9cff0;border-top-color:var(--akc);border-radius:50%;animation:syncToc .8s linear infinite}
+.sync-ikona.fajfka{display:block;border-radius:50%;background:#2e9b5f;position:relative;animation:syncPop .45s cubic-bezier(.3,1.6,.5,1)}
+.sync-ikona.fajfka::after{content:'';position:absolute;left:7px;top:3.5px;width:5px;height:10px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+#cloud-sync{display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .3s}#cloud-sync.hotovo{background:#2e9b5f;animation:syncPop .45s cubic-bezier(.3,1.6,.5,1)}
+#cloud-sync:disabled{opacity:.85}.tocitko{width:16px;height:16px;border:2.5px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:syncToc .8s linear infinite;flex:none}
+@keyframes syncToc{to{transform:rotate(360deg)}}@keyframes syncLesk{from{background-position:-60% 0}to{background-position:160% 0}}@keyframes syncPop{0%{transform:scale(.6)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
 .tl:disabled{opacity:.45}.tl.sede{background:#ece6f2;color:var(--txt)}.tl.cervene{background:var(--cer)}
 .tl-mini{border:0;background:#ece6f2;border-radius:8px;width:40px;font-size:16px}.tl-mini.cervene{background:#fde2e2;color:var(--cer)}
 
