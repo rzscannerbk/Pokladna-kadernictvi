@@ -100,7 +100,34 @@ function potvrd(text) {
 const cislo = v => { const n = parseFloat(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : NaN; };
 
 // ---------------- Navigace ----------------
-function prepni(tab) {
+// ---------------- Historie (zpět tahem / tlačítkem Zpět na Androidu) ----------------
+let aktTab = 'pokladna';
+let hloubka = 0; // kolik kroků zpět ještě patří pokladně
+const mobil = () => matchMedia('(max-width:760px)').matches;
+function zapisHistorii(stav) { history.pushState(stav, ''); hloubka++; }
+function zpet() {
+  // 1) otevřené okno → zavřít (u dotazu = Zrušit)
+  const okna = $$('.modal-bg');
+  if (okna.length) {
+    const w = okna[okna.length - 1];
+    const ne = w.querySelector('[data-n],[data-z]');
+    if (ne) ne.click(); else w.remove();
+    return true;
+  }
+  // 2) krok v historii (košík → ceník, záložka → předchozí záložka)
+  if (hloubka > 0) { history.back(); return true; }
+  return false;
+}
+addEventListener('popstate', e => {
+  hloubka = Math.max(0, hloubka - 1);
+  const st = e.state || { tab: 'pokladna' };
+  if (st.tab !== aktTab) prepni(st.tab, false);
+  otevriKosik(!!st.kosik && kosik.length > 0, false);
+});
+
+function prepni(tab, zapsat = true) {
+  if (zapsat && tab !== aktTab) zapisHistorii({ tab });
+  aktTab = tab;
   $$('.pohled').forEach(p => p.hidden = p.id !== 'v-' + tab);
   $$('nav button').forEach(b => b.classList.toggle('akt', b.dataset.tab === tab));
   ({ pokladna: kresliPokladnu, doklady: kresliDoklady, prehled: kresliPrehled, nastaveni: kresliNastaveni })[tab]();
@@ -187,8 +214,56 @@ function aktualizujVraceni() {
   $('#vraceno').className = v < 0 ? 'chybi' : '';
 }
 
-function otevriKosik(ano) {
-  $('#v-pokladna').classList.toggle('kosik-otevren', ano);
+function otevriKosik(ano, zapsat = true) {
+  const el = $('#v-pokladna');
+  const bylo = el.classList.contains('kosik-otevren');
+  if (ano === bylo) return;
+  if (zapsat) {
+    if (ano && mobil()) zapisHistorii({ tab: 'pokladna', kosik: true });
+    else if (!ano && history.state && history.state.kosik) { history.back(); return; } // zavře přes popstate
+  }
+  el.classList.toggle('kosik-otevren', ano);
+}
+
+// Tah od levého okraje = zpět
+function navazTahZpet() {
+  const Z = 28, PRAH = 80;
+  const uk = document.createElement('div');
+  uk.id = 'tah-zpet';
+  uk.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+  document.body.append(uk);
+  let x0 = null, y0 = 0, dx = 0, aktivni = false;
+  addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || t.clientX > Z) { x0 = null; return; }
+    x0 = t.clientX; y0 = t.clientY; dx = 0; aktivni = false;
+  }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (x0 == null) return;
+    const t = e.touches[0];
+    dx = t.clientX - x0; const dy = Math.abs(t.clientY - y0);
+    if (!aktivni) {
+      if (dy > 14 && dy > dx) { x0 = null; return; } // svislý pohyb = scroll
+      if (dx > 10) aktivni = true; else return;
+    }
+    const p = Math.min(1, dx / PRAH);
+    uk.style.transition = 'none';
+    uk.style.top = (t.clientY - 26) + 'px';
+    uk.style.transform = `translateX(${Math.min(dx, PRAH + 30) * 0.8 - 60}px) scale(${0.7 + p * 0.3})`;
+    uk.style.opacity = String(0.3 + p * 0.7);
+    uk.classList.toggle('pripraven', dx >= PRAH);
+  }, { passive: true });
+  const konec = () => {
+    if (x0 == null) return;
+    const hotovo = aktivni && dx >= PRAH;
+    x0 = null; aktivni = false;
+    uk.style.transition = 'transform .2s ease-out, opacity .2s';
+    uk.style.transform = 'translateX(-60px) scale(.7)'; uk.style.opacity = '0';
+    uk.classList.remove('pripraven');
+    if (hotovo) { if (!zpet() && navigator.vibrate) navigator.vibrate(10); }
+  };
+  addEventListener('touchend', konec);
+  addEventListener('touchcancel', konec);
 }
 
 function navazPokladnu() {
@@ -632,7 +707,7 @@ function navazNastaveni() {
 }
 
 // ================= START =================
-const VERZE = '1.7.1';
+const VERZE = '1.8.0';
 async function start() {
   await nactiNastaveni();
   await nactiQr();
@@ -643,7 +718,9 @@ async function start() {
   $('#dokl-seznam').onclick = e => { const r = e.target.closest('.dokl'); if (r) detailDokladu(r.dataset.id); };
   $('#preh-den').onchange = kresliPrehled;
   $('#uzaverka').onclick = tiskUzaverky;
-  prepni('pokladna');
+  history.replaceState({ tab: 'pokladna' }, '');
+  prepni('pokladna', false);
+  navazTahZpet();
   aktualizujStavEet();
   TISK.obnovSpojeni();
   window.addEventListener('online', zpracujFrontu);
