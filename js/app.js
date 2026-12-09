@@ -1279,8 +1279,8 @@ async function kresliObjednavky() {
   const bunky = Array.from({ length: bunek }, (_, i) => {
     const d = denPosun(start, i), x = denDatum(d), mimo = x.getMonth() !== mes;
     const vyt = Math.min(1, (minuty[d] || 0) / kapacita);
-    const bg = mimo || !vyt ? '' : `background:rgba(138,63,252,${(0.08 + vyt * 0.55).toFixed(2)});`;
-    return `<button class="kal-den ${mimo ? 'mimo' : ''} ${d === objDen ? 'akt' : ''} ${d === dnes() ? 'dnes' : ''} ${vyt > 0.6 && !mimo ? 'plny' : ''}" style="${bg}" data-den="${d}">${x.getDate()}${pocty[d] && !mimo ? `<small>${pocty[d]}</small>` : ''}</button>`;
+    const pruh = vyt > 0 ? `<span class="kal-pruh ${vyt >= 0.85 ? 'plno' : ''}"><i style="width:${Math.max(8, Math.round(vyt * 100))}%"></i></span>` : '<span class="kal-pruh prazdny"></span>';
+    return `<button class="kal-den ${mimo ? 'mimo' : ''} ${d === objDen ? 'akt' : ''} ${d === dnes() ? 'dnes' : ''}" data-den="${d}" aria-label="${x.getDate()}. ${x.getMonth() + 1}.${pocty[d] ? ', objednávek ' + pocty[d] : ''}"><span class="kal-c">${x.getDate()}</span>${pruh}</button>`;
   }).join('');
 
   const dne = vse.filter(o => o.datum === objDen).sort((a, b) => naMin(a.cas) - naMin(b.cas));
@@ -1315,7 +1315,7 @@ async function kresliObjednavky() {
   v.innerHTML = `
     <div class="kal-hlava"><b>${MESICE[mes]} ${rok}</b></div>
     <div class="kal-mrizka">${['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'].map(d => `<span class="kal-dt">${d}</span>`).join('')}${bunky}</div>
-    <div class="kal-legenda"><span>volno</span><i></i><span>plno</span></div>
+    <div class="kal-legenda"><i></i><span>obsazenost dne</span><i class="plno"></i><span>skoro plno</span></div>
     <div class="den-nadpis"><b>${DNY_CELE[d0.getDay()]} ${d0.getDate()}. ${d0.getMonth() + 1}.${dne.length ? ' · ' + pocetText(dne.length) : ''}</b>${dne.length ? `<small>${cena(odhad)}</small>` : ''}</div>
     <div class="osa">${radky.join('') || '<p class="prazdne">Žádné objednávky.</p>'}</div>`;
   v.querySelectorAll('[data-den]').forEach(b => b.onclick = () => { objDen = b.dataset.den; kresliObjednavky(); });
@@ -1548,7 +1548,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.20.1';
+const VERZE = '1.21.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();

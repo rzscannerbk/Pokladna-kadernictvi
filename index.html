@@ -260,14 +260,21 @@ nav{position:relative;align-items:flex-end}
 .jede-zprava{animation:prijezdZprava .26s cubic-bezier(.2,.8,.3,1)}.jede-zleva{animation:prijezdZleva .26s cubic-bezier(.2,.8,.3,1)}
 .kal-mrizka{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .kal-dt{text-align:center;font-size:12px;font-weight:600;color:var(--sede);padding-bottom:2px}
-.kal-den{position:relative;height:46px;border:0;border-radius:10px;background:var(--panel);font:inherit;font-weight:600;font-size:15px;color:var(--txt);padding:0}
-.kal-den small{position:absolute;right:4px;top:2px;font-size:10px;font-weight:700;opacity:.85}
-.kal-den.plny{color:#fff}.kal-den.mimo{color:#c4bccd;background:var(--panel)}
-.kal-den.dnes{color:var(--akc2);text-decoration:underline;text-underline-offset:3px}.kal-den.dnes.plny{color:#fff}
-.kal-den.akt{box-shadow:inset 0 0 0 2.5px var(--txt)}
+.kal-den{height:50px;border:0;border-radius:12px;background:transparent;font:inherit;font-weight:500;font-size:16px;color:var(--txt);padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.kal-c{line-height:1}
+.kal-pruh{display:block;width:68%;height:5px;border-radius:3px;background:#ece6f2;overflow:hidden}
+.kal-pruh i{display:block;height:100%;border-radius:3px;background:var(--akc)}
+.kal-pruh.plno i{background:#c2185b}
+.kal-pruh.prazdny{background:transparent}
+.kal-den.mimo{color:#c4bccd}.kal-den.mimo .kal-pruh{opacity:.4}
+.kal-den.dnes .kal-c{color:var(--akc2);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.kal-den.akt{background:#2b2235;color:#fff;font-weight:700}
+.kal-den.akt .kal-c{color:#fff}.kal-den.akt .kal-pruh{background:rgba(255,255,255,.3)}.kal-den.akt .kal-pruh i{background:#fff}
+.kal-den.akt .kal-pruh.prazdny{background:transparent}
 .kal-den:active{transform:scale(.94)}
-.kal-legenda{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--sede);margin:8px 2px 4px}
-.kal-legenda i{flex:1;height:6px;border-radius:3px;background:linear-gradient(90deg,rgba(138,63,252,.1),rgba(138,63,252,.63))}
+.kal-mrizka{background:var(--panel);border-radius:18px;padding:8px 6px}
+.kal-legenda{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--sede);margin:8px 4px 4px}
+.kal-legenda i{width:18px;height:5px;border-radius:3px;background:var(--akc)}.kal-legenda i.plno{background:#c2185b;margin-left:10px}
 .den-nadpis{display:flex;justify-content:space-between;align-items:baseline;margin:10px 2px 8px}.den-nadpis b{font-size:16px}.den-nadpis small{color:var(--sede);font-size:13px}
 .osa-r{display:flex;gap:10px}
 .osa-cas{width:42px;flex:none;text-align:right;font-size:13px;font-weight:700;padding-top:13px;font-variant-numeric:tabular-nums}
