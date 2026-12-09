@@ -1267,43 +1267,67 @@ async function kresliObjednavky() {
   if (!objDen) objDen = dnes();
   const v = $('#v-objednavky');
   const d0 = denDatum(objDen);
-  const po = denPosun(objDen, -((d0.getDay() + 6) % 7)); // pondělí týdne
-  const tyden = Array.from({ length: 7 }, (_, i) => denPosun(po, i));
-  const vse = await objednavky.all();
-  const pocty = {};
-  for (const o of vse) if (o.stav !== 'zruseno') pocty[o.datum] = (pocty[o.datum] || 0) + 1;
-  const dne = vse.filter(o => o.datum === objDen && o.stav !== 'zruseno').sort((a, b) => naMin(a.cas) - naMin(b.cas));
-  const odhad = dne.reduce((a, o) => a + (o.stav === 'hotovo' && o.zaplaceno != null ? o.zaplaceno : cenaUkonu(o.ukony)), 0);
+  const rok = d0.getFullYear(), mes = d0.getMonth();
+  const prvni = `${rok}-${String(mes + 1).padStart(2, '0')}-01`;
+  const start = denPosun(prvni, -((new Date(rok, mes, 1, 12).getDay() + 6) % 7)); // pondělí před 1.
+  const dniVMes = new Date(rok, mes + 1, 0).getDate();
+  const bunek = Math.ceil(((new Date(rok, mes, 1, 12).getDay() + 6) % 7 + dniVMes) / 7) * 7;
+  const vse = (await objednavky.all()).filter(o => o.stav !== 'zruseno');
+  const pocty = {}, minuty = {};
+  for (const o of vse) { pocty[o.datum] = (pocty[o.datum] || 0) + 1; minuty[o.datum] = (minuty[o.datum] || 0) + (o.delka || 60); }
+  const kapacita = PRAC_DO - PRAC_OD;
+  const bunky = Array.from({ length: bunek }, (_, i) => {
+    const d = denPosun(start, i), x = denDatum(d), mimo = x.getMonth() !== mes;
+    const vyt = Math.min(1, (minuty[d] || 0) / kapacita);
+    const bg = mimo || !vyt ? '' : `background:rgba(138,63,252,${(0.08 + vyt * 0.55).toFixed(2)});`;
+    return `<button class="kal-den ${mimo ? 'mimo' : ''} ${d === objDen ? 'akt' : ''} ${d === dnes() ? 'dnes' : ''} ${vyt > 0.6 && !mimo ? 'plny' : ''}" style="${bg}" data-den="${d}">${x.getDate()}${pocty[d] && !mimo ? `<small>${pocty[d]}</small>` : ''}</button>`;
+  }).join('');
+
+  const dne = vse.filter(o => o.datum === objDen).sort((a, b) => naMin(a.cas) - naMin(b.cas));
   const ted = new Date(), tedMin = ted.getHours() * 60 + ted.getMinutes(), jeDnes = objDen === dnes();
-  // časová osa s volnými okny
+  const volno = (od, doMin) => {
+    const zac = jeDnes ? Math.max(od, Math.ceil(tedMin / 15) * 15) : od;
+    if (doMin - zac < 30 || (objDen < dnes())) return '';
+    return `<div class="osa-r"><span class="osa-cas mal">${naCas(zac)}</span><span class="osa-car"><i class="linka"></i></span>
+      <button class="osa-volno" data-volno="${naCas(zac)}">+ volno ${delkaText(doMin - zac)} – přidat objednávku</button></div>`;
+  };
   const radky = [];
   let kurzor = PRAC_OD;
   for (const o of dne) {
     const z = naMin(o.cas), k = z + (o.delka || 60);
-    const volOd = jeDnes ? Math.max(kurzor, Math.ceil(tedMin / 15) * 15) : kurzor;
-    if (z - volOd >= 30) radky.push(`<button class="volno" data-volno="${naCas(volOd)}"><span class="cas">${naCas(volOd)}</span><span>+ Volno – přidat objednávku</span></button>`);
-    const probiha = jeDnes && tedMin >= z && tedMin < k && o.stav !== 'hotovo';
-    radky.push(`<div class="obj ${o.stav === 'hotovo' ? 'hotovo' : ''} ${probiha ? 'ted' : ''}" data-obj="${o.id}">
-      <span class="cas">${esc(o.cas)}</span>
-      <span class="obj-t"><b>${esc((o.zakaznice && o.zakaznice.jmeno) || o.jmeno || 'Bez jména')}</b>
-        <small>${esc((o.ukony || []).join(' + ') || 'bez úkonu')} · ${delkaText(o.delka || 60)}${probiha ? ' · <em>teď</em>' : ''}</small></span>
-      ${o.stav === 'hotovo' ? `<span class="stav zelena">✓ ${cena(o.zaplaceno || 0)}</span>` : (objDen <= dnes() ? `<button class="tl mini" data-markuj="${o.id}">Namarkovat</button>` : '')}
-    </div>`);
+    radky.push(volno(kurzor, z));
+    const hotovo = o.stav === 'hotovo', probiha = jeDnes && tedMin >= z && tedMin < k && !hotovo;
+    const markovat = !hotovo && objDen <= dnes();
+    radky.push(`<div class="osa-r">
+      <span class="osa-cas">${esc(o.cas)}</span>
+      <span class="osa-car"><i class="tecka ${hotovo ? 'hotovo' : probiha ? 'ted' : ''}"></i><i class="linka"></i></span>
+      <div class="osa-karta ${probiha ? 'ted' : ''} ${hotovo ? 'hotovo' : ''}" data-obj="${o.id}">
+        <div class="ok-r1"><b>${esc((o.zakaznice && o.zakaznice.jmeno) || o.jmeno || 'Bez jména')}</b>
+          <span class="ok-cena">${hotovo ? '✓ ' + cena(o.zaplaceno || 0) : cena(cenaUkonu(o.ukony))}</span></div>
+        <div class="ok-r2"><small>${esc((o.ukony || []).join(' + ') || 'bez úkonu')} · ${delkaText(o.delka || 60)}${probiha ? ' · <em>teď</em>' : ''}</small>
+          ${markovat ? `<button class="tl mini" data-markuj="${o.id}">Namarkovat</button>` : ''}</div>
+      </div></div>`);
     kurzor = Math.max(kurzor, k);
   }
-  const volKonec = jeDnes ? Math.max(kurzor, Math.ceil(tedMin / 15) * 15) : kurzor;
-  if (PRAC_DO - volKonec >= 30) radky.push(`<button class="volno" data-volno="${naCas(volKonec)}"><span class="cas">${naCas(volKonec)}</span><span>+ Volno – přidat objednávku</span></button>`);
+  radky.push(volno(kurzor, PRAC_DO));
+  const odhad = dne.reduce((a, o) => a + (o.stav === 'hotovo' && o.zaplaceno != null ? o.zaplaceno : cenaUkonu(o.ukony)), 0);
+  const pocetText = n => n === 1 ? '1 objednávka' : n > 1 && n < 5 ? `${n} objednávky` : `${n} objednávek`;
   v.innerHTML = `
-    <div class="kal-hlava"><button class="tl-mini" data-tyden="-7">‹</button><b>${MESICE[d0.getMonth()]} ${d0.getFullYear()}</b><button class="tl-mini" data-tyden="7">›</button>
-      ${objDen !== dnes() ? '<button class="tl sede mini" id="obj-dnes">Dnes</button>' : ''}</div>
-    <div class="tyden">${tyden.map(d => { const x = denDatum(d); return `<button class="den ${d === objDen ? 'akt' : ''} ${d === dnes() ? 'dnes' : ''}" data-den="${d}"><small>${DNY[x.getDay()]}</small><b>${x.getDate()}</b><i>${pocty[d] ? '•'.repeat(Math.min(pocty[d], 4)) : ''}</i></button>`; }).join('')}</div>
-    <p class="den-souhrn">${DNY_CELE[d0.getDay()]} ${d0.getDate()}. ${d0.getMonth() + 1}. · ${dne.length ? `${dne.length} ${dne.length === 1 ? 'objednávka' : dne.length < 5 ? 'objednávky' : 'objednávek'} · odhad tržby ${cena(odhad)}` : 'žádné objednávky'}</p>
-    <div class="osa">${radky.join('')}</div>
-    <button class="tl plovouci" id="obj-nova">+ Objednávka</button>`;
-  v.querySelectorAll('[data-tyden]').forEach(b => b.onclick = () => { objDen = denPosun(objDen, +b.dataset.tyden); kresliObjednavky(); });
+    <div class="kal-hlava"><button class="tl-mini" data-mesic="-1" aria-label="Předchozí měsíc">‹</button><b>${MESICE[mes]} ${rok}</b><button class="tl-mini" data-mesic="1" aria-label="Další měsíc">›</button></div>
+    ${objDen !== dnes() ? '<div class="kal-dnes"><button class="tl sede mini" id="obj-dnes">Zpět na dnešek</button></div>' : ''}
+    <div class="kal-mrizka">${['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'].map(d => `<span class="kal-dt">${d}</span>`).join('')}${bunky}</div>
+    <div class="kal-legenda"><span>volno</span><i></i><span>plno</span></div>
+    <div class="den-nadpis"><b>${DNY_CELE[d0.getDay()]} ${d0.getDate()}. ${d0.getMonth() + 1}.${dne.length ? ' · ' + pocetText(dne.length) : ''}</b>${dne.length ? `<small>${cena(odhad)}</small>` : ''}</div>
+    <div class="osa">${radky.join('') || '<p class="prazdne">Žádné objednávky.</p>'}</div>`;
+  v.querySelectorAll('[data-mesic]').forEach(b => b.onclick = () => {
+    const n = new Date(rok, mes + +b.dataset.mesic, 1, 12);
+    const dnesD = denDatum(dnes());
+    objDen = n.getFullYear() === dnesD.getFullYear() && n.getMonth() === dnesD.getMonth() ? dnes()
+      : `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-01`;
+    kresliObjednavky();
+  });
   v.querySelectorAll('[data-den]').forEach(b => b.onclick = () => { objDen = b.dataset.den; kresliObjednavky(); });
   const od = $('#obj-dnes'); if (od) od.onclick = () => { objDen = dnes(); kresliObjednavky(); };
-  $('#obj-nova').onclick = async () => { if (await upravObjednavku({ datum: objDen })) kresliObjednavky(); };
   $('.osa', v).onclick = async e => {
     const mk = e.target.closest('[data-markuj]');
     if (mk) return namarkujObjednavku(mk.dataset.markuj);
@@ -1477,7 +1501,7 @@ function navazTahZalozky() {
     if ($('#v-pokladna').classList.contains('kosik-otevren')) return;
     const t = e.touches[0];
     if (t.clientX < 30 || t.clientX > innerWidth - 12) return; // okraje patří tahu „zpět“ a systému
-    if (e.target.closest('input,textarea,select,.tyden,.cipy')) return;
+    if (e.target.closest('input,textarea,select,.cipy')) return;
     x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); dx = 0; smer = null;
     pohled = $('#v-' + aktTab);
   }, { passive: true });
@@ -1539,7 +1563,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.18.0';
+const VERZE = '1.19.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
