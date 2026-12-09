@@ -1,5 +1,5 @@
 // Service worker – pokladna funguje i bez internetu (EET se pak dopošle).
-const CACHE = 'pokladna-v1.14.0';
+const CACHE = 'pokladna-v1.15.0';
 const SOUBORY = [
   "./",
   "index.html",
@@ -18,6 +18,7 @@ const SOUBORY = [
   "js/eet.js",
   "js/printer.js",
   "js/uctenka.js",
+  "js/qr.js",
   "vendor/eet/builtin/index.js",
   "vendor/eet/builtin/struct-validator.js",
   "vendor/eet/builtin/validate.js",

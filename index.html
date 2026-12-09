@@ -144,6 +144,66 @@ input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-wi
 input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and-time-value{text-align:left}
 .dva-vzdy{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .dva-vzdy>label{min-width:0}
+
+/* Segment Přehled / Doklady */
+.segment{display:flex;background:#ece6f2;border-radius:12px;padding:3px;margin-bottom:12px}
+.segment button{flex:1;border:0;background:none;border-radius:9px;padding:9px;font:inherit;font-weight:600;color:var(--sede)}
+.segment button.akt{background:#fff;color:var(--txt);box-shadow:0 1px 3px rgba(40,20,60,.12)}
+/* Avatar a zákaznice */
+.av{width:44px;height:44px;border-radius:50%;background:#efe6ff;color:var(--akc2);display:grid;place-items:center;font-weight:700;flex:none;font-size:16px}
+.av.mini{width:30px;height:30px;font-size:12px}.av.prazdny{background:#ece6f2;color:var(--sede);font-size:18px}
+.av.velky{width:64px;height:64px;font-size:24px;background:var(--akc);color:#fff}
+.zak-r{display:flex;align-items:center;gap:12px;width:100%;border:0;background:var(--panel);border-radius:12px;padding:10px 12px;margin-bottom:8px;font:inherit;text-align:left}
+.zak-t{flex:1;min-width:0}.zak-t b,.zak-t small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.zak-t small{color:var(--sede);font-size:13px}
+.zpet-tl{border:0;background:none;font:inherit;font-weight:600;color:var(--akc);padding:4px 0 10px}
+.zak-hlava{display:flex;align-items:center;gap:14px}.zak-hlava div{flex:1;min-width:0}.zak-hlava h2{margin:0;font-size:22px}.zak-hlava small{color:var(--sede)}
+.zak-akce{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin:-4px 0 14px}.zak-akce .tl{text-decoration:none;padding:12px 6px}
+.sec-hlava{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px}.sec-hlava h3{margin:0}.sec-hlava small{color:var(--sede)}
+.receptura{border-left:4px solid #f5b8d0}
+.rec{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 8px}.rec dt{color:var(--sede);font-size:14px}.rec dd{margin:0;font-weight:650}
+.pozn{background:#fff8e6;border-radius:10px;padding:10px 12px;margin:6px 0 0;white-space:pre-wrap;font-size:15px}
+.starsi{margin-top:12px}.starsi summary{color:var(--akc);font-weight:600;cursor:pointer}.rec-stara{padding:8px 0;border-bottom:1px solid var(--cara);font-size:14px}.rec-stara small{display:block;color:var(--sede)}
+.nav-r{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:0;background:none;border-bottom:1px solid var(--cara);padding:10px 0;font:inherit;text-align:left}
+.nav-r:last-child{border-bottom:0}.nav-r span b,.nav-r span small{display:block}.nav-r small{color:var(--sede);font-size:13px}
+.kosik-zak{display:flex;align-items:center;gap:10px;width:calc(100% - 28px);margin:10px 14px 2px;border:1.5px dashed #cbbfd9;background:#faf8fc;border-radius:12px;padding:8px 10px;font:inherit;text-align:left;color:var(--sede)}
+.kosik-zak.vybrana{border-style:solid;border-color:#d9c7f7;background:#f6f0ff;color:var(--txt)}
+.kosik-zak b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kosik-zak small{color:var(--sede);font-size:12px}
+.kosik-zak i{font-style:normal;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:#ece6f2;color:var(--sede)}
+.modal .kosik-zak{width:100%;margin:0 0 12px}
+.vyber-seznam{max-height:46vh;overflow:auto;margin:10px 0}.vyber-seznam .zak-r{background:#faf8fc}
+/* Objednávky */
+.kal-hlava{display:flex;align-items:center;gap:10px;margin-bottom:10px}.kal-hlava b{font-size:18px;flex:1;text-align:center;text-transform:capitalize}
+.kal-hlava .tl-mini{height:38px;font-size:22px}
+.tl.mini{padding:7px 12px;font-size:14px;border-radius:10px}
+.tyden{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:12px}
+.den{border:0;background:var(--panel);border-radius:12px;padding:7px 0 4px;font:inherit;display:flex;flex-direction:column;align-items:center;line-height:1.15}
+.den small{font-size:12px;color:var(--sede)}.den b{font-size:18px}.den i{font-style:normal;color:var(--akc);font-size:12px;height:14px;letter-spacing:1px}
+.den.dnes b{color:var(--akc)}.den.akt{background:var(--akc);color:#fff}.den.akt small,.den.akt i,.den.akt b{color:#fff}
+.den-souhrn{color:var(--sede);font-size:14px;margin:0 0 10px}
+.osa{padding-bottom:80px}
+.obj,.volno{display:flex;align-items:center;gap:12px;width:100%;background:var(--panel);border-radius:12px;padding:12px;margin-bottom:8px;font:inherit;text-align:left;border:0;border-left:4px solid var(--akc)}
+.obj .cas,.volno .cas{font-weight:700;min-width:44px;font-variant-numeric:tabular-nums}
+.obj-t{flex:1;min-width:0}.obj-t b,.obj-t small{display:block}.obj-t small{color:var(--sede);font-size:13px}.obj-t em{color:var(--akc);font-style:normal;font-weight:700}
+.obj.ted{background:#f2eaff;border-left-color:var(--akc2)}.obj.hotovo{opacity:.7;border-left-color:var(--zel)}
+.volno{background:transparent;border:1.5px dashed #cbbfd9;color:var(--sede);border-left-width:1.5px}
+.plovouci{position:sticky;bottom:12px;float:right;box-shadow:0 6px 18px rgba(80,30,160,.35)}
+.cipy{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 12px}
+.cip{border:1.5px solid var(--cara);background:#fff;border-radius:99px;padding:7px 12px;font:inherit;font-size:14px}
+.cip.akt{background:var(--akc);border-color:var(--akc);color:#fff}
+/* QR platba */
+.qr-info{font-size:13px;color:var(--sede);text-align:center}
+.qr-okno{text-align:center}.qr-nadpis{font-weight:650;margin:0 0 10px}
+.qr-platno{width:min(260px,70vw);height:auto;image-rendering:pixelated;border-radius:12px;border:1px solid var(--cara)}
+.qr-suma{font-size:30px;font-weight:750;margin:8px 0}
+.qr-udaje{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;text-align:left;background:#faf8fc;border-radius:12px;padding:10px 14px;margin:0 0 8px}
+.qr-udaje dt{color:var(--sede);font-size:14px}.qr-udaje dd{margin:0;font-weight:650;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.info .varovani{color:#a86500;font-weight:600}
+/* Průvodce */
+.krok{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--cara)}
+.krok>div{flex:1;min-width:0}.krok b{display:block;margin-bottom:2px}.krok small{display:block;color:var(--sede);font-size:14px;margin-bottom:6px}
+.krok-c{width:30px;height:30px;border-radius:50%;background:#ece6f2;display:grid;place-items:center;font-weight:700;flex:none}
+.krok.hotovo .krok-c{background:var(--zel);color:#fff}.krok .cert-ok{color:var(--zel)}
+.krok label{margin-top:8px}
 #kosik-lista,#kosik-hlava{display:none}
 /* ---------- Mobilní telefon ---------- */
 @media (max-width:760px){
@@ -172,6 +232,8 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
   .celk b{font-size:26px}
   #zaplatit{font-size:18px;padding:14px}
   .obsah{padding:10px}
+  nav button{font-size:11px;padding:7px 2px 5px}
+  .kosik-zak{width:calc(100% - 24px);margin:8px 12px 2px}
   .lista{flex-wrap:wrap}.lista input{max-width:none;flex:1}
   .dokl{grid-template-columns:1fr auto;gap:4px 10px;padding:10px 12px}
   .dokl .stav{grid-column:2;justify-self:end}
@@ -223,11 +285,12 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
     <button id="kosik-lista" hidden><span class="pocet">0</span><span class="txt">Košík</span><span class="suma">0 Kč</span></button>
     <aside id="kosik">
       <div id="kosik-hlava"><button id="kosik-zpet">← Ceník</button><b>Košík</b></div>
+      <button class="kosik-zak" id="kosik-zak"></button>
       <div id="kosik-polozky"></div>
       <div class="kos-pata">
         <div class="celk"><span>Celkem</span><b id="celkem">0 Kč</b></div>
         <div id="platby"><button data-p="hotove">Hotově</button><button data-p="karta">Kartou</button><button data-p="qr">QR / převod</button></div>
-        <div id="qr-platba" hidden><img alt="QR kód pro platbu"><span class="qr-castka"></span></div>
+        <div id="qr-platba" hidden><img alt="QR kód pro platbu"><span class="qr-info">QR Platba s přesnou částkou se ukáže po „Zaplatit“</span><span class="qr-castka"></span></div>
         <div id="hotovost">
           <div class="r"><input id="prijato" type="text" inputmode="decimal" placeholder="Přijato od zákazníka"><span id="vraceno"></span></div>
           <div id="rychle"><button data-v="presne">Přesně</button><button data-v="500">500</button><button data-v="1000">1 000</button><button data-v="2000">2 000</button></div>
@@ -237,18 +300,23 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
     </aside>
   </div>
   <div id="v-doklady" class="pohled obsah" hidden>
+    <div class="segment"><button data-seg="prehled">Přehled</button><button data-seg="doklady">Doklady</button></div>
     <div class="lista"><input type="date" id="dokl-den"><button class="tl sede" id="dokl-vse">Všechny</button></div>
     <div id="dokl-seznam"></div>
   </div>
   <div id="v-prehled" class="pohled obsah" hidden>
+    <div class="segment"><button data-seg="prehled">Přehled</button><button data-seg="doklady">Doklady</button></div>
     <div class="lista"><input type="date" id="preh-den"><button class="tl" id="uzaverka">Tisk uzávěrky</button></div>
     <div id="preh-obsah"></div>
   </div>
+  <div id="v-objednavky" class="pohled obsah" hidden></div>
+  <div id="v-zakaznice" class="pohled obsah" hidden></div>
   <div id="v-nastaveni" class="pohled obsah" hidden></div>
 </main>
 <nav>
   <button data-tab="pokladna"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>Úkon</button>
-  <button data-tab="doklady"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Doklady</button>
+  <button data-tab="objednavky"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M7.5 13.5h3M13.5 13.5h3M7.5 17h3"/></svg>Objednávky</button>
+  <button data-tab="zakaznice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>Zákaznice</button>
   <button data-tab="prehled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Přehled</button>
   <button data-tab="nastaveni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Nastavení</button>
 </nav>

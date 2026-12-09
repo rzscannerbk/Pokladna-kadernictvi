@@ -1,6 +1,6 @@
 // Úložiště nad IndexedDB – pokladna funguje i bez internetu, cloud (Firebase) se jen dorovnává.
 const DB_NAME = 'kadernictvi-pokladna';
-const DB_VER = 2;
+const DB_VER = 3;
 let dbPromise;
 
 // Jednoznačný klíč dokladu napříč zařízeními: označení pokladny + číslo dokladu
@@ -17,6 +17,8 @@ function open() {
           const s = db.createObjectStore('dokladyK', { keyPath: 'klic' });
           s.createIndex('cas', 'cas');
         }
+        // kartotéka zákaznic a objednávky (od verze 3)
+        for (const n of ['zakaznice', 'objednavky']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' });
         // převod dokladů z verze 1 (klíč jen číslo dokladu)
         if (e.oldVersion >= 1 && db.objectStoreNames.contains('doklady')) {
           const t = req.transaction;
@@ -89,3 +91,32 @@ export function dalsiCislo(rok, min = 0) {
     t.onerror = () => reject(t.error);
   }));
 }
+
+// Obecná sbírka záznamů s identifikátorem `id` (zákaznice, objednávky). Smazání = příznak `smazano`,
+// aby se promítlo i do ostatních zařízení přes cloud.
+export const noveId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function sbirka(nazev) {
+  const S = {
+    put: async (z) => {
+      const x = { ...z, id: z.id || noveId(), upd: Date.now(), _sync: false };
+      await tx(nazev, 'readwrite', s => s.put(x));
+      ohlas(nazev, x);
+      return x;
+    },
+    putZCloudu: (z) => tx(nazev, 'readwrite', s => s.put({ ...z, _sync: true })),
+    oznacOdeslany: async (id, upd) => {
+      const z = await S.get(id);
+      if (z && z.upd === upd) await tx(nazev, 'readwrite', s => s.put({ ...z, _sync: true }));
+    },
+    get: (id) => tx(nazev, 'readonly', s => s.get(id)),
+    vse: () => tx(nazev, 'readonly', s => s.getAll()),          // včetně smazaných (pro synchronizaci)
+    all: async () => (await S.vse()).filter(z => !z.smazano),
+    smaz: async (id) => { const z = await S.get(id); if (z) await S.put({ ...z, smazano: true }); },
+  };
+  return S;
+}
+export const zakaznice = sbirka('zakaznice');
+export const objednavky = sbirka('objednavky');
+
+// Trvalé smazání dokladů (jen průvodce přechodem na ostrý provoz)
+export const smazDoklady = (klice) => tx('dokladyK', 'readwrite', s => { for (const k of klice) s.delete(k); });

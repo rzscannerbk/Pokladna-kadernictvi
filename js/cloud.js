@@ -1,6 +1,9 @@
 // Synchronizace s Firebase (Firestore + přihlášení e-mailem).
 // Pokladna funguje i bez toho – zdrojem je úložiště v zařízení, cloud se dorovnává.
-import { doklady, kv } from './db.js';
+import { doklady, kv, zakaznice, objednavky, priZmene as priZmeneDb } from './db.js';
+
+// Další sbírky (malé – synchronizují se celé)
+const SBIRKY = { zakaznice, objednavky };
 
 const KONFIG = {
   apiKey: 'AIzaSyD3L8seyQOCa7ZdqvJNlrme4D29yJ_S4hU',
@@ -81,9 +84,21 @@ async function spustSynchronizaci() {
     if (zmeneno) ohlas('doklady');
     ohlas('stav');
   }, e => { chyba = 'Synchronizace dokladů: ' + (e.code || e.message); ohlas('stav'); }));
+  for (const [nazev, S] of Object.entries(SBIRKY)) {
+    odhlasPosluchace.push(F.onSnapshot(F.collection(db, SALON, nazev), async snap => {
+      let zmeneno = 0;
+      for (const ch of snap.docChanges()) {
+        if (ch.type === 'removed') continue;
+        const z = ch.doc.data(), m = await S.get(z.id);
+        if (!m || z.upd > m.upd) { await S.putZCloudu(z); zmeneno++; }
+      }
+      if (zmeneno) ohlas(nazev);
+    }, e => { chyba = nazev + ': ' + (e.code || e.message); ohlas('stav'); }));
+  }
   // Společné nastavení a certifikát
   odhlasPosluchace.push(F.onSnapshot(F.doc(db, SALON, 'data', 'nastaveni'), s => ohlas(s.exists() ? 'nastaveni' : 'nastaveni-chybi', s.exists() ? s.data() : null),
     e => { chyba = 'Nastavení: ' + (e.code || e.message); ohlas('stav'); }));
+  odhlasPosluchace.push(F.onSnapshot(F.doc(db, SALON, 'data', 'reset'), s => { if (s.exists()) ohlas('reset', s.data()); }, () => {}));
   odhlasPosluchace.push(F.onSnapshot(F.doc(db, SALON, 'data', 'certifikat'), s => ohlas(s.exists() ? 'certifikat' : 'certifikat-chybi', s.exists() ? s.data() : null), () => {}));
 }
 
@@ -97,7 +112,15 @@ export async function odesliCekajici() {
       await F.setDoc(F.doc(kolekce(), d.klic), cista(data));
       await doklady.oznacOdeslany(d.klic, d.upd);
     }
-    if (cekaji.length) { posledniSync = new Date(); chyba = ''; }
+    let dalsi = 0;
+    for (const [nazev, S] of Object.entries(SBIRKY)) {
+      for (const z of (await S.vse()).filter(x => !x._sync)) {
+        const { _sync, ...data } = z;
+        await F.setDoc(F.doc(db, SALON, nazev, z.id), cista(data));
+        await S.oznacOdeslany(z.id, z.upd); dalsi++;
+      }
+    }
+    if (cekaji.length || dalsi) { posledniSync = new Date(); chyba = ''; }
   } catch (e) { chyba = 'Odeslání do cloudu: ' + (e.code || e.message); }
   finally { odesilam = false; ohlas('stav'); }
 }
@@ -120,7 +143,23 @@ export async function synchronizuj(prubeh = () => {}) {
       odeslano++;
       prubeh(0.05 + 0.5 * odeslano / cekaji.length, `Odesílám doklady ${odeslano}/${cekaji.length}…`);
     }
-    prubeh(0.6, 'Stahuji z cloudu…');
+    prubeh(0.55, 'Odesílám zákaznice a objednávky…');
+    for (const [nazev, S] of Object.entries(SBIRKY)) {
+      for (const z of (await S.vse()).filter(x => !x._sync)) {
+        const { _sync, ...data } = z;
+        await F.setDoc(F.doc(db, SALON, nazev, z.id), cista(data));
+        await S.oznacOdeslany(z.id, z.upd); odeslano++;
+      }
+    }
+    for (const [nazev, S] of Object.entries(SBIRKY)) {
+      let zm = 0;
+      for (const doc of (await F.getDocs(F.collection(db, SALON, nazev))).docs) {
+        const z = doc.data(), m = await S.get(z.id);
+        if (!m || z.upd > m.upd) { await S.putZCloudu(z); stazeno++; zm++; }
+      }
+      if (zm) ohlas(nazev);
+    }
+    prubeh(0.6, 'Stahuji doklady z cloudu…');
     const snap = await F.getDocs(kolekce());
     let max = (await kv.get('cloud-upd')) || 0, i = 0;
     for (const doc of snap.docs) {
@@ -139,6 +178,23 @@ export async function synchronizuj(prubeh = () => {}) {
     chyba = 'Synchronizace: ' + (e.code || e.message);
     throw new Error(chyba);
   } finally { odesilam = false; ohlas('stav'); }
+}
+
+// Místní změna → odeslat do cloudu za chvíli (víc změn najednou se spojí)
+let odesliCasovac = null;
+priZmeneDb(() => { if (!uzivatel) return; clearTimeout(odesliCasovac); odesliCasovac = setTimeout(odesliCekajici, 1500); });
+
+// Trvalé smazání dokladů v cloudu (průvodce přechodem na ostrý provoz)
+export async function smazDoklady(klice) {
+  if (!uzivatel) return 0;
+  let n = 0;
+  for (const k of klice) { await F.deleteDoc(F.doc(kolekce(), k)); n++; }
+  return n;
+}
+
+export async function oznamReset(cas) {
+  if (!uzivatel) return;
+  await F.setDoc(F.doc(db, SALON, 'data', 'reset'), { cas });
 }
 
 let casovac = null;

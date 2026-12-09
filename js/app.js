@@ -1,4 +1,5 @@
-import { kv, doklady, dalsiCislo } from './db.js';
+import { kv, doklady, dalsiCislo, zakaznice, objednavky, smazDoklady } from './db.js';
+import * as QR from './qr.js';
 import * as CLOUD from './cloud.js';
 import * as EET from './eet.js';
 import * as TISK from './printer.js';
@@ -50,7 +51,19 @@ let qrImg = null;
 // Černobílé logo pro hlavičku účtenky
 const logoImg = new Image();
 logoImg.src = 'logo/logo-tisk.png';
-const obrazky = () => ({ qr: qrImg, logo: logoImg.complete && logoImg.naturalWidth ? logoImg : null });
+const obrazky = (d) => ({ qr: qrImg, logo: logoImg.complete && logoImg.naturalWidth ? logoImg : null, qrPlatba: d ? qrDokladu(d) : null });
+// QR Platba s přesnou částkou pro doklad zaplacený převodem (VS = číslo dokladu bez pomlčky)
+const vsDokladu = id => String(id || '').replace(/\D/g, '').slice(0, 10);
+function spaydPlatby(castka, id) {
+  return QR.spayd({ ucet: N.firma.ucet, castka, vs: vsDokladu(id), zprava: (N.firma.nazev || 'Kadernictvi') + ' ' + id });
+}
+const qrCache = new Map();
+function qrDokladu(d) {
+  if (d.platba !== 'qr' || !(d.celkem > 0)) return null;
+  const sp = spaydPlatby(d.celkem, d.id); if (!sp) return null;
+  if (!qrCache.has(sp)) qrCache.set(sp, QR.qrCanvas(sp, 4));
+  return qrCache.get(sp);
+}
 function nactiQr() {
   qrImg = null;
   if (!N.firma.qr) return Promise.resolve();
@@ -127,6 +140,7 @@ addEventListener('popstate', e => {
   hloubka = Math.max(0, hloubka - 1);
   const st = e.state || { tab: 'pokladna' };
   if (st.tab !== aktTab) prepni(st.tab, false);
+  else if (st.tab === 'zakaznice') ukazZakaznice(st.zak || null);
   otevriKosik(!!st.kosik && kosik.length > 0, false);
 });
 
@@ -134,13 +148,18 @@ function prepni(tab, zapsat = true) {
   if (zapsat && tab !== aktTab) zapisHistorii({ tab });
   aktTab = tab;
   $$('.pohled').forEach(p => p.hidden = p.id !== 'v-' + tab);
-  $$('nav button').forEach(b => b.classList.toggle('akt', b.dataset.tab === tab));
-  ({ pokladna: kresliPokladnu, doklady: kresliDoklady, prehled: kresliPrehled, nastaveni: kresliNastaveni })[tab]();
+  const navTab = tab === 'doklady' ? 'prehled' : tab;
+  $$('nav button').forEach(b => b.classList.toggle('akt', b.dataset.tab === navTab));
+  $$('[data-seg]').forEach(b => b.classList.toggle('akt', b.dataset.seg === tab));
+  ({ pokladna: kresliPokladnu, doklady: kresliDoklady, prehled: kresliPrehled, nastaveni: kresliNastaveni,
+     objednavky: kresliObjednavky, zakaznice: () => ukazZakaznice((history.state && history.state.zak) || null) })[tab]();
 }
 
 // ================= POKLADNA =================
 let kosik = [];
 let platba = 'hotove';
+let kosikZak = null;   // {id, jmeno} vybraná zákaznice
+let kosikObj = null;   // id objednávky, ze které se markuje
 
 function kresliPokladnu() {
   $('#sluzby').innerHTML = N.cenik.map((s, i) =>
@@ -203,11 +222,18 @@ function kresliKosik() {
   if (!kosik.length) otevriKosik(false);
   $$('#platby button').forEach(b => b.classList.toggle('akt', b.dataset.p === platba));
   $('#hotovost').hidden = platba !== 'hotove';
+  const kz = $('#kosik-zak');
+  kz.classList.toggle('vybrana', !!kosikZak);
+  kz.innerHTML = kosikZak ? `<span class="av mini">${esc(inicialy(kosikZak.jmeno))}</span><b>${esc(kosikZak.jmeno)}</b>${kosikObj ? '<small>z objednávky</small>' : ''}<i data-zrus-zak>✕</i>`
+    : '<span class="av mini prazdny">+</span><span>Zákaznice (nepovinné)</span>';
   const qp = $('#qr-platba');
-  qp.hidden = !(platba === 'qr' && N.firma.qr && kosik.length);
+  const dynQr = !!QR.ibanZUctu(N.firma.ucet);
+  qp.hidden = !(platba === 'qr' && kosik.length && (dynQr || N.firma.qr));
   if (!qp.hidden) {
-    $('img', qp).src = N.firma.qr;
     $('.qr-castka', qp).textContent = cena(soucet()) + (N.firma.ucet ? ' · ' + N.firma.ucet : '');
+    $('img', qp).src = dynQr ? '' : N.firma.qr;
+    $('img', qp).hidden = dynQr;
+    $('.qr-info', qp).hidden = !dynQr;
   }
   aktualizujVraceni();
   $('#zaplatit').disabled = !kosik.length;
@@ -305,21 +331,53 @@ function navazPokladnu() {
     $('#prijato').value = b.dataset.v === 'presne' ? soucet() : b.dataset.v;
     aktualizujVraceni();
   };
-  $('#vyprazdnit').onclick = () => { kosik = []; $('#prijato').value = ''; kresliKosik(); };
+  $('#vyprazdnit').onclick = () => { kosik = []; kosikZak = null; kosikObj = null; $('#prijato').value = ''; kresliKosik(); };
+  $('#kosik-zak').onclick = async e => {
+    if (e.target.closest('[data-zrus-zak]')) { kosikZak = null; kosikObj = null; return kresliKosik(); }
+    const z = await vyberZakaznici(); if (z) { kosikZak = { id: z.id, jmeno: z.jmeno }; kresliKosik(); }
+  };
   $('#zaplatit').onclick = zaplatit;
 }
 
 // ---------------- Vytvoření dokladu + EET + tisk ----------------
-async function vytvorDoklad({ polozky, celkem, platba, prijato = null, storno = null }) {
+async function nejvyssiCislo(rok) {
+  return Math.max(0, ...(await doklady.all()).filter(x => x.eet && x.eet.idPokl === N.eet.idPokl && x.id.startsWith(rok + '-')).map(x => parseInt(x.id.slice(5), 10) || 0));
+}
+// Číslo, které dostane příští doklad (bez jeho rezervace) – pro VS v QR platbě
+async function pristiCislo() {
+  const rok = new Date().getFullYear();
+  const n = Math.max(((await kv.get('citac-' + rok)) || 0) + 1, (await nejvyssiCislo(rok)) + 1);
+  return `${rok}-${String(n).padStart(6, '0')}`;
+}
+// Obrazovka QR platby s přesnou částkou; vrací true = zaplaceno
+async function qrPlatbaOkno(castka) {
+  const id = await pristiCislo();
+  const sp = spaydPlatby(castka, id);
+  if (!sp) return true; // bez platného účtu jen klasický postup
+  return new Promise(res => {
+    const m = modal(`<div class="qr-okno">
+      <p class="qr-nadpis">Zaplaťte naskenováním v bankovnictví</p>
+      <div class="qr-velky"></div>
+      <div class="qr-suma">${cena(castka)}</div>
+      <dl class="qr-udaje"><dt>Částka</dt><dd>${kc(castka)}</dd><dt>Účet</dt><dd>${esc(N.firma.ucet)}</dd><dt>Variabilní symbol</dt><dd>${vsDokladu(id)}</dd></dl>
+      <p class="info">QR kód obsahuje přesnou částku. VS je číslo dokladu, takže v bance hned poznáte, kdo zaplatil.</p>
+      <div class="radek-tl"><button class="tl sede" data-n>Zrušit</button><button class="tl" data-ok>Zaplaceno – vytisknout</button></div></div>`, { tridy: 'siroky' });
+    const c = QR.qrCanvas(sp, 8); c.className = 'qr-platno';
+    $('.qr-velky', m.el).append(c);
+    $('[data-ok]', m.el).onclick = () => { m.zavri(); res(true); };
+    $('[data-n]', m.el).onclick = () => { m.zavri(); res(false); };
+  });
+}
+async function vytvorDoklad({ polozky, celkem, platba, prijato = null, storno = null, zakaznice: zak = null }) {
   const ted = new Date();
   const rok = ted.getFullYear();
-  const mx = Math.max(0, ...(await doklady.all()).filter(x => x.eet && x.eet.idPokl === N.eet.idPokl && x.id.startsWith(rok + '-')).map(x => parseInt(x.id.slice(5), 10) || 0));
-  const n = await dalsiCislo(rok, mx + 1);
+  const n = await dalsiCislo(rok, (await nejvyssiCislo(rok)) + 1);
   const d = {
     id: `${rok}-${String(n).padStart(6, '0')}`,
     cas: ted.toISOString(),
     datTrzby: EET.eetCas(ted),
     polozky, celkem, platba, prijato, storno,
+    ...(zak ? { zakaznice: zak } : {}),
     eetStav: 'ceka', // ceka | ok | chyba | nedostupne | overeno
     eet: { prostredi: N.eet.prostredi, idJednotky: N.eet.idJednotky, idPokl: N.eet.idPokl, pok: null, pokusy: 0, zprava: '' },
   };
@@ -348,10 +406,15 @@ async function zaplatit() {
   const celkem = soucet();
   const prijato = platba === 'hotove' ? (cislo($('#prijato').value) || null) : null;
   if (prijato != null && prijato < celkem) return toast('Přijatá částka je nižší než celkem.', 'chyba');
+  if (platba === 'qr' && celkem > 0 && !(await qrPlatbaOkno(celkem))) return;
   const tl = $('#zaplatit'); tl.disabled = true; tl.textContent = 'Eviduji…';
   try {
-    const d = await vytvorDoklad({ polozky: kosik.map(p => ({ ...p })), celkem, platba, prijato });
-    kosik = []; $('#prijato').value = '';
+    const d = await vytvorDoklad({ polozky: kosik.map(p => ({ ...p })), celkem, platba, prijato, zakaznice: kosikZak });
+    if (kosikObj) {
+      const o = await objednavky.get(kosikObj);
+      if (o) await objednavky.put({ ...o, stav: 'hotovo', dokladKlic: d.klic, zaplaceno: d.celkem });
+    }
+    kosik = []; kosikZak = null; kosikObj = null; $('#prijato').value = '';
     kresliKosik();
     if (d.eetStav === 'ok') toast(`Doklad ${d.id} zaevidován ✓`, 'ok');
     else if (d.eetStav === 'overeno') toast(`Doklad ${d.id} – ověřovací režim (neevidováno)`, 'varovani');
@@ -366,7 +429,7 @@ async function zaplatit() {
 }
 
 async function tiskniDoklad(d) {
-  const R = radkyUctenky(d, N.firma, obrazky());
+  const R = radkyUctenky(d, N.firma, obrazky(d));
   await tiskniRadky(R);
 }
 async function tiskniRadky(R) {
@@ -405,12 +468,16 @@ async function aktualizujStavEet() {
   const el = $('#eet-stav');
   const nejstarsi = cekaji.reduce((m, d) => Math.min(m, Date.parse(d.cas)), Infinity);
   const hodin = (Date.now() - nejstarsi) / 36e5;
-  if (!(await EET.nactiCertifikat())) { el.className = 'stav cervena'; el.textContent = 'EET: chybí certifikát'; }
+  const cert = await EET.nactiCertifikat();
+  const zbyva = cert && cert.info && cert.info.platnyDo ? Math.floor((Date.parse(cert.info.platnyDo) - Date.now()) / 864e5) : Infinity;
+  if (!cert) { el.className = 'stav cervena'; el.textContent = 'EET: chybí certifikát'; }
+  else if (zbyva < 0) { el.className = 'stav cervena'; el.textContent = 'EET: certifikát vypršel'; }
   else if (chyby.length) { el.className = 'stav cervena'; el.textContent = `EET: ${chyby.length} odmítnuto`; }
   else if (cekaji.length) {
     el.className = 'stav ' + (hodin > 36 ? 'cervena' : 'oranzova');
     el.textContent = `EET: ${cekaji.length} čeká` + (hodin > 36 ? ' – lhůta 48 h!' : '');
-  } else { el.className = 'stav zelena'; el.textContent = N.eet.prostredi === 'produkce' ? 'EET OK' : 'EET TEST'; }
+  } else if (zbyva <= 30) { el.className = 'stav oranzova'; el.textContent = `EET: certifikát ${zbyva ? 'za ' + zbyva + ' d' : 'dnes'} vyprší`; }
+  else { el.className = 'stav zelena'; el.textContent = N.eet.prostredi === 'produkce' ? 'EET OK' : 'EET TEST'; }
 }
 
 // ================= DOKLADY =================
@@ -437,7 +504,8 @@ async function detailDokladu(id) {
   const vse = await doklady.all();
   const uzStornovan = vse.some(x => x.storno === d.id && x.eet.idPokl === d.eet.idPokl);
   const m = modal(`<h3>Doklad ${d.id} <span class="stav ${c}">${t}</span></h3>
-    <div class="nahled">${uctenkaNaHtml(radkyUctenky(d, N.firma, obrazky()))}</div>
+    ${d.zakaznice ? `<p class="info">Zákaznice: <b>${esc(d.zakaznice.jmeno)}</b></p>` : ''}
+    <div class="nahled">${uctenkaNaHtml(radkyUctenky(d, N.firma, obrazky(d)))}</div>
     ${d.eet.zprava ? `<p class="info">${esc(d.eet.zprava)}</p>` : ''}
     <p class="info">Pokusů o odeslání: ${d.eet.pokusy}${d.eet.posledniPokus ? ', naposledy ' + casText(d.eet.posledniPokus) : ''}</p>
     <div class="radek-tl">
@@ -458,7 +526,7 @@ async function detailDokladu(id) {
   if (s) s.onclick = async () => {
     if (!(await potvrd(`Opravdu stornovat doklad ${d.id} (${cena(d.celkem)})? Vytvoří se záporný doklad a odešle do EET.`))) return;
     m.zavri();
-    const nd = await vytvorDoklad({ polozky: d.polozky.map(p => ({ ...p, mnozstvi: -p.mnozstvi })), celkem: -d.celkem, platba: d.platba, storno: d.id });
+    const nd = await vytvorDoklad({ polozky: d.polozky.map(p => ({ ...p, mnozstvi: -p.mnozstvi })), celkem: -d.celkem, platba: d.platba, storno: d.id, zakaznice: d.zakaznice || null });
     toast(`Storno ${nd.id} vytvořeno`, nd.eetStav === 'ok' ? 'ok' : 'varovani');
     if (N.tisk.automaticky) await tiskniDoklad(nd);
     kresliDoklady();
@@ -675,6 +743,17 @@ CLOUD.priZmene(async (typ, data) => {
   } else if (typ === 'nastaveni-chybi') {
     if (!N.updSpolecne) N.updSpolecne = Date.now();
     CLOUD.ulozNastaveni(spolecne());
+  } else if (typ === 'zakaznice') {
+    if (aktTab === 'zakaznice' && !$('.modal-bg')) ukazZakaznice((history.state && history.state.zak) || null);
+  } else if (typ === 'objednavky') {
+    if (aktTab === 'objednavky' && !$('.modal-bg')) kresliObjednavky();
+  } else if (typ === 'reset') {
+    // na jiném zařízení proběhl přechod na ostrý provoz → smazat testovací doklady i tady
+    if (data && data.cas > ((await kv.get('reset-test')) || 0)) {
+      await kv.set('reset-test', data.cas);
+      const sm = await smazTestovaciMistne();
+      if (sm.length) { toast(`Smazáno ${sm.length} testovacích dokladů (přechod na ostrý provoz)`, 'varovani'); aktualizujStavEet(); if (aktTab === 'doklady') kresliDoklady(); }
+    }
   } else if (typ === 'certifikat') {
     cloudCert = data;
     if (!(await EET.nactiCertifikat())) { if (vNastaveni() && !piseSe()) kresliNastaveni(); }
@@ -707,6 +786,7 @@ async function kresliNastaveni() {
     <label>Telefon<input data-f="telefon" value="${esc(f.telefon)}"></label></div>
     <label class="prep"><input type="checkbox" data-q="logo" ${f.logoNaUctence !== false ? 'checked' : ''}> Logo RG v hlavičce účtenky (název se rozdělí: „Kadeřnictví“ nahoře, zbytek velkým písmem)</label>
     <label>Číslo účtu<input data-f="ucet" placeholder="např. 123456789/0100" value="${esc(f.ucet)}"></label>
+    <p class="info" id="ucet-info">${ucetInfo()}</p>
     <div class="qr-nast">
       ${f.qr ? `<img src="${esc(f.qr)}" alt="QR kód">` : '<div class="qr-prazdny">QR</div>'}
       <div>
@@ -746,6 +826,7 @@ async function kresliNastaveni() {
     <div class="radek-tl vlevo"><button class="tl" id="cert-nahrat">Nahrát certifikát</button>
       ${ci ? '<button class="tl cervene" id="cert-smazat">Odebrat</button>' : ''}
       <button class="tl sede" id="eet-test">Otestovat spojení</button></div>
+    ${e.prostredi !== 'produkce' ? '<div class="radek-tl vlevo"><button class="tl" id="pruvodce">Průvodce přechodem na ostrý provoz →</button></div>' : ''}
   </div></details>
 
   <details class="karta-n" data-k="tisk" ${otevreneKarty.has('tisk') ? 'open' : ''}><summary><span>Tiskárna</span><small>${({ bluetooth: 'Bluetooth 58 mm', epson: 'Epson přes Wi-Fi', system: 'Systémový tisk' })[N.tisk.zpusob] || ''}${N.tisk.autoUzaverka ? ' · uzávěrka ' + esc(N.tisk.autoCas || '22:00') : ''}</small></summary><div class="karta-obsah">
@@ -777,7 +858,7 @@ async function kresliNastaveni() {
   </div></details>
 
   <details class="karta-n" data-k="zaloha" ${otevreneKarty.has('zaloha') ? 'open' : ''}><summary><span>Záloha dat</span><small>stáhnout / obnovit</small></summary><div class="karta-obsah">
-    <p class="info">Všechna data jsou uložena jen v tomto tabletu. Pravidelně si stáhněte zálohu.</p>
+    <p class="info">Soubor se všemi doklady, zákaznicemi, objednávkami a nastavením. Hodí se i při přihlášení do cloudu.</p>
     <div class="radek-tl vlevo"><button class="tl" id="zaloha-stahnout">Stáhnout zálohu</button>
     <label class="tl sede">Obnovit ze zálohy<input type="file" id="zaloha-obnovit" accept=".json" hidden></label></div>
   </div></details>
@@ -789,7 +870,7 @@ function navazNastaveni() {
   const root = $('#v-nastaveni');
   root.oninput = e => {
     const t = e.target;
-    if (t.dataset.f) N.firma[t.dataset.f] = t.value;
+    if (t.dataset.f) { N.firma[t.dataset.f] = t.value; if (t.dataset.f === 'ucet') $('#ucet-info').innerHTML = ucetInfo(); }
     else if (t.dataset.cn) N.cenik[+t.dataset.cn].nazev = t.value;
     else if (t.dataset.cc) { const c = cislo(t.value); if (c >= 0) N.cenik[+t.dataset.cc].cena = c; }
     else if (t.dataset.t === 'epsonIp') N.tisk.epsonIp = t.value.trim();
@@ -913,14 +994,8 @@ function navazNastaveni() {
     await EXPORT.nabidniSoubor(EXPORT.exportXlsx(o.seznam), `Trzby_${o.od}_${o.do}.xlsx`);
   });
 
-  $('#zaloha-stahnout').onclick = async () => {
-    const data = { verze: 1, datum: new Date().toISOString(), nastaveni: N, doklady: await doklady.all(), citace: {} };
-    const rok = new Date().getFullYear();
-    for (const r of [rok - 1, rok, rok + 1]) data.citace[r] = (await kv.get('citac-' + r)) || 0;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-    a.download = `pokladna-zaloha-${dnes()}.json`; a.click();
-  };
+  $('#zaloha-stahnout').onclick = stahniZalohu;
+  const pr = $('#pruvodce'); if (pr) pr.onclick = pruvodceOstry;
   $('#zaloha-obnovit').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
@@ -928,6 +1003,8 @@ function navazNastaveni() {
       if (!Array.isArray(data.doklady)) throw new Error('Neplatný soubor zálohy');
       if (!(await potvrd(`Obnovit ${data.doklady.length} dokladů a nastavení ze zálohy? Doklady se stejným číslem se přepíšou.`))) return;
       for (const d of data.doklady) await doklady.put(d);
+      for (const z of data.zakaznice || []) await zakaznice.put(z);
+      for (const o of data.objednavky || []) await objednavky.put(o);
       for (const [r, n] of Object.entries(data.citace || {})) {
         if (n > ((await kv.get('citac-' + r)) || 0)) await kv.set('citac-' + r, n);
       }
@@ -937,8 +1014,384 @@ function navazNastaveni() {
   };
 }
 
+// ================= ZÁKAZNICE (kartotéka) =================
+const inicialy = j => String(j || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase() || '?';
+const datumText = iso => { const d = new Date(iso); return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`; };
+const bezDiak = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const telOdkaz = t => 'tel:' + String(t || '').replace(/[^\d+]/g, '');
+
+function ucetInfo() {
+  const u = (N.firma.ucet || '').trim();
+  if (!u) return 'Po vyplnění čísla účtu se při platbě „QR / převod“ vytvoří QR Platba s přesnou částkou.';
+  const iban = QR.ibanZUctu(u);
+  return iban ? `✓ QR Platba s přesnou částkou je zapnutá (IBAN ${iban.replace(/(.{4})/g, '$1 ').trim()}).`
+    : '<span class="varovani">Číslo účtu nejde převést na QR Platbu – zadejte ho ve tvaru 123456789/0100 nebo 19-123456789/0800.</span>';
+}
+
+let zakHledani = '';
+async function ukazZakaznice(id) {
+  const v = $('#v-zakaznice');
+  if (id) return detailZakaznice(id);
+  const vse = (await zakaznice.all()).sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
+  const vsechnyDoklady = await doklady.all();
+  const posledni = {};
+  for (const d of vsechnyDoklady) if (d.zakaznice && !d.storno) {
+    const k = d.zakaznice.id; if (!posledni[k] || d.cas > posledni[k]) posledni[k] = d.cas;
+  }
+  const q = bezDiak(zakHledani);
+  const seznam = vse.filter(z => !q || bezDiak(z.jmeno + ' ' + (z.telefon || '')).includes(q));
+  v.innerHTML = `
+    <div class="lista"><input type="search" id="zak-hledat" placeholder="Hledat jméno nebo telefon" value="${esc(zakHledani)}"><button class="tl" id="zak-nova">+ Nová</button></div>
+    <div id="zak-seznam">${seznam.map(z => `<button class="zak-r" data-zak="${z.id}">
+      <span class="av">${esc(inicialy(z.jmeno))}</span>
+      <span class="zak-t"><b>${esc(z.jmeno)}</b><small>${esc(z.telefon || 'bez telefonu')}${posledni[z.id] ? ' · naposledy ' + datumText(posledni[z.id]) : ''}</small></span>
+      ${z.receptury && z.receptury.length ? '<span class="stav seda">receptura</span>' : ''}</button>`).join('')
+      || `<p class="prazdne">${vse.length ? 'Nic nenalezeno.' : 'Zatím žádné zákaznice. Přidejte první tlačítkem + Nová.'}</p>`}</div>`;
+  const h = $('#zak-hledat');
+  h.oninput = () => { zakHledani = h.value; const poz = h.selectionStart; ukazZakaznice(null).then(() => { const n = $('#zak-hledat'); n.focus(); n.setSelectionRange(poz, poz); }); };
+  $('#zak-nova').onclick = async () => { const z = await upravZakaznici(); if (z) otevriZakaznici(z.id); };
+  $('#zak-seznam').onclick = e => { const b = e.target.closest('[data-zak]'); if (b) otevriZakaznici(b.dataset.zak); };
+}
+function otevriZakaznici(id) {
+  if (aktTab !== 'zakaznice') { prepni('zakaznice'); }
+  zapisHistorii({ tab: 'zakaznice', zak: id });
+  detailZakaznice(id);
+}
+
+async function detailZakaznice(id) {
+  const v = $('#v-zakaznice');
+  const z = await zakaznice.get(id);
+  if (!z || z.smazano) return ukazZakaznice(null);
+  const navstevy = (await doklady.all()).filter(d => d.zakaznice && d.zakaznice.id === id).sort((a, b) => b.cas.localeCompare(a.cas));
+  const stornovane = new Set(navstevy.filter(d => d.storno).map(d => d.storno));
+  const platne = navstevy.filter(d => !d.storno && !stornovane.has(d.id));
+  const rec = (z.receptury || []).slice().sort((a, b) => b.datum.localeCompare(a.datum));
+  const r = rec[0];
+  const budouci = (await objednavky.all()).filter(o => o.zakaznice && o.zakaznice.id === id && o.stav !== 'hotovo' && o.datum >= dnes()).sort((a, b) => (a.datum + a.cas).localeCompare(b.datum + b.cas));
+  const od = z.od || z.vytvoreno;
+  v.innerHTML = `
+    <button class="zpet-tl" id="zak-zpet">← Zákaznice</button>
+    <section class="zak-hlava">
+      <span class="av velky">${esc(inicialy(z.jmeno))}</span>
+      <div><h2>${esc(z.jmeno)}</h2><small>${esc(z.telefon || 'bez telefonu')}${od ? ' · zákaznicí od ' + new Date(od).getFullYear() : ''}</small></div>
+      <button class="tl-mini" id="zak-upravit" title="Upravit">✎</button>
+    </section>
+    <div class="zak-akce">
+      ${z.telefon ? `<a class="tl sede" href="${telOdkaz(z.telefon)}">Zavolat</a>` : ''}
+      <button class="tl sede" id="zak-objednat">Objednat</button>
+      <button class="tl" id="zak-markovat">Namarkovat</button>
+    </div>
+    ${z.poznamka ? `<section><h3>Poznámka</h3><p class="pozn">${esc(z.poznamka)}</p></section>` : ''}
+    ${budouci.length ? `<section><h3>Objednávky</h3>${budouci.map(o => `<div class="nav-r"><b>${datumText(o.datum + 'T12:00')} ${esc(o.cas)}</b><span>${esc((o.ukony || []).join(' + ') || 'bez úkonu')}</span></div>`).join('')}</section>` : ''}
+    <section class="receptura">
+      <div class="sec-hlava"><h3>Receptura barvy</h3>${r ? `<small>naposledy ${datumText(r.datum + 'T12:00')}</small>` : ''}</div>
+      ${r ? `<dl class="rec">
+        ${r.barva ? `<dt>Barva</dt><dd>${esc(r.barva)}</dd>` : ''}
+        ${r.oxidant ? `<dt>Oxidant</dt><dd>${esc(r.oxidant)}</dd>` : ''}
+        ${r.doba ? `<dt>Doba působení</dt><dd>${esc(r.doba)}</dd>` : ''}</dl>
+        ${r.poznamka ? `<p class="pozn">${esc(r.poznamka)}</p>` : ''}` : '<p class="info">Zatím bez receptury.</p>'}
+      <div class="radek-tl vlevo">${r ? '<button class="tl sede" id="rec-upravit">Upravit recepturu</button>' : ''}<button class="tl ${r ? 'sede' : ''}" id="rec-nova">+ Nová receptura</button></div>
+      ${rec.length > 1 ? `<details class="starsi"><summary>Starší receptury (${rec.length - 1})</summary>${rec.slice(1).map(x => `<div class="rec-stara"><b>${datumText(x.datum + 'T12:00')}</b> ${esc([x.barva, x.oxidant, x.doba].filter(Boolean).join(' · '))}${x.poznamka ? `<small>${esc(x.poznamka)}</small>` : ''}</div>`).join('')}</details>` : ''}
+    </section>
+    <section>
+      <div class="sec-hlava"><h3>Historie návštěv</h3><small>${platne.length}× · ${cena(platne.reduce((a, d) => a + d.celkem, 0))}</small></div>
+      ${platne.map(d => `<button class="nav-r" data-dokl="${d.klic}"><span><b>${esc(d.polozky.map(p => p.nazev).join(' + '))}</b><small>${datumText(d.cas)}</small></span><b>${cena(d.celkem)}</b></button>`).join('') || '<p class="info">Zatím žádná návštěva. Vyberte zákaznici v košíku před zaplacením.</p>'}
+    </section>
+    <div class="radek-tl vlevo"><button class="tl cervene" id="zak-smazat">Smazat zákaznici</button></div>`;
+  $('#zak-zpet').onclick = () => zpet() || ukazZakaznice(null);
+  $('#zak-upravit').onclick = async () => { if (await upravZakaznici(z)) detailZakaznice(id); };
+  $('#zak-objednat').onclick = async () => { if (await upravObjednavku({ zakaznice: { id: z.id, jmeno: z.jmeno } })) detailZakaznice(id); };
+  $('#zak-markovat').onclick = () => { kosikZak = { id: z.id, jmeno: z.jmeno }; kosikObj = null; prepni('pokladna'); kresliKosik(); toast(`Markujete pro: ${z.jmeno}`, 'ok'); };
+  $('#rec-nova').onclick = async () => { if (await upravRecepturu(z, null)) detailZakaznice(id); };
+  const ru = $('#rec-upravit'); if (ru) ru.onclick = async () => { if (await upravRecepturu(z, r)) detailZakaznice(id); };
+  v.querySelectorAll('[data-dokl]').forEach(b => b.onclick = () => detailDokladu(b.dataset.dokl));
+  $('#zak-smazat').onclick = async () => {
+    if (!(await potvrd(`Smazat zákaznici ${z.jmeno} včetně receptur? Doklady zůstanou.`))) return;
+    await zakaznice.smaz(id); toast('Zákaznice smazána', 'ok'); zpet() || ukazZakaznice(null);
+  };
+}
+
+// Formulář zákaznice (nová i úprava); vrací uloženou zákaznici nebo null
+function upravZakaznici(z = null, predvyplnit = '') {
+  return new Promise(res => {
+    const m = modal(`<h3>${z ? 'Upravit zákaznici' : 'Nová zákaznice'}</h3>
+      <label>Jméno a příjmení<input id="z-jmeno" value="${esc(z ? z.jmeno : predvyplnit)}" autocomplete="off"></label>
+      <label>Telefon<input id="z-tel" type="tel" inputmode="tel" value="${esc(z && z.telefon)}"></label>
+      <label>Poznámka (alergie, přání, typ vlasů…)<textarea id="z-pozn" rows="3">${esc(z && z.poznamka)}</textarea></label>
+      <div class="radek-tl"><button class="tl sede" data-n>Zrušit</button><button class="tl" data-ok>Uložit</button></div>`);
+    $('#z-jmeno', m.el).focus();
+    $('[data-n]', m.el).onclick = () => { m.zavri(); res(null); };
+    $('[data-ok]', m.el).onclick = async () => {
+      const jmeno = $('#z-jmeno', m.el).value.trim();
+      if (!jmeno) return toast('Vyplňte jméno', 'chyba');
+      const ulozena = await zakaznice.put({ ...(z || { od: new Date().toISOString(), receptury: [] }), jmeno, telefon: $('#z-tel', m.el).value.trim(), poznamka: $('#z-pozn', m.el).value.trim() });
+      m.zavri(); res(ulozena);
+    };
+  });
+}
+
+function upravRecepturu(z, r) {
+  return new Promise(res => {
+    const m = modal(`<h3>${r ? 'Upravit recepturu' : 'Nová receptura'} – ${esc(z.jmeno)}</h3>
+      <label>Datum<input id="r-datum" type="date" value="${esc(r ? r.datum : dnes())}"></label>
+      <label>Barva (odstíny a poměr)<input id="r-barva" placeholder="např. 7.1 + 8.0 (1 : 1)" value="${esc(r && r.barva)}"></label>
+      <div class="dva-vzdy"><label>Oxidant<input id="r-oxi" placeholder="6 %, 1 : 1,5" value="${esc(r && r.oxidant)}"></label>
+      <label>Doba působení<input id="r-doba" placeholder="35 min" value="${esc(r && r.doba)}"></label></div>
+      <label>Poznámka<textarea id="r-pozn" rows="3" placeholder="odrosty, konce, citlivá pokožka…">${esc(r && r.poznamka)}</textarea></label>
+      <div class="radek-tl">${r ? '<button class="tl cervene" data-smaz>Smazat</button>' : ''}<button class="tl sede" data-n>Zrušit</button><button class="tl" data-ok>Uložit</button></div>`);
+    $('[data-n]', m.el).onclick = () => { m.zavri(); res(false); };
+    const sm = $('[data-smaz]', m.el);
+    if (sm) sm.onclick = async () => {
+      if (!(await potvrd('Smazat tuto recepturu?'))) return;
+      await zakaznice.put({ ...z, receptury: (z.receptury || []).filter(x => x.id !== r.id) }); m.zavri(); res(true);
+    };
+    $('[data-ok]', m.el).onclick = async () => {
+      const nova = { id: r ? r.id : Date.now().toString(36), datum: $('#r-datum', m.el).value || dnes(), barva: $('#r-barva', m.el).value.trim(),
+        oxidant: $('#r-oxi', m.el).value.trim(), doba: $('#r-doba', m.el).value.trim(), poznamka: $('#r-pozn', m.el).value.trim() };
+      const seznam = (z.receptury || []).filter(x => !r || x.id !== r.id); seznam.push(nova);
+      await zakaznice.put({ ...z, receptury: seznam }); m.zavri(); res(true);
+    };
+  });
+}
+
+// Výběr zákaznice (košík, objednávka); vrací zákaznici nebo null
+function vyberZakaznici() {
+  return new Promise(async res => {
+    const vse = (await zakaznice.all()).sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
+    const m = modal(`<h3>Vybrat zákaznici</h3>
+      <input class="vstup" type="search" id="vz-q" placeholder="Hledat jméno nebo telefon" autocomplete="off">
+      <div class="vyber-seznam" id="vz-s"></div>
+      <div class="radek-tl"><button class="tl sede" data-n>Zrušit</button><button class="tl" data-nova>+ Nová zákaznice</button></div>`);
+    const kresli = () => {
+      const q = bezDiak($('#vz-q', m.el).value);
+      const s = vse.filter(z => !q || bezDiak(z.jmeno + ' ' + (z.telefon || '')).includes(q)).slice(0, 50);
+      $('#vz-s', m.el).innerHTML = s.map(z => `<button class="zak-r" data-id="${z.id}"><span class="av">${esc(inicialy(z.jmeno))}</span><span class="zak-t"><b>${esc(z.jmeno)}</b><small>${esc(z.telefon || '')}</small></span></button>`).join('')
+        || `<p class="prazdne">${vse.length ? 'Nenalezeno – přidejte novou.' : 'Kartotéka je zatím prázdná.'}</p>`;
+    };
+    kresli();
+    $('#vz-q', m.el).oninput = kresli;
+    $('#vz-s', m.el).onclick = e => { const b = e.target.closest('[data-id]'); if (b) { m.zavri(); res(vse.find(z => z.id === b.dataset.id)); } };
+    $('[data-n]', m.el).onclick = () => { m.zavri(); res(null); };
+    $('[data-nova]', m.el).onclick = async () => { const q = $('#vz-q', m.el).value.trim(); m.zavri(); res(await upravZakaznici(null, q)); };
+  });
+}
+
+// ================= OBJEDNÁVKY (kalendář) =================
+const DNY = ['Ne', 'Po', 'Út', 'St', 'Čt', 'Pá', 'So'];
+const DNY_CELE = ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'];
+const MESICE = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
+const PRAC_OD = 8 * 60, PRAC_DO = 18 * 60; // pracovní doba pro nabídku volných časů
+const naMin = c => { const [h, m] = String(c || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
+const naCas = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+const delkaText = n => n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ' ' + (n % 60) + ' min' : ''}` : n + ' min';
+const cenaUkonu = nazvy => (nazvy || []).reduce((a, n) => { const c = N.cenik.find(x => x.nazev === n); return a + (c ? c.cena : 0); }, 0);
+const denDatum = den => { const [r, m, d] = den.split('-').map(Number); return new Date(r, m - 1, d, 12); };
+let objDen = null;
+
+async function kresliObjednavky() {
+  if (!objDen) objDen = dnes();
+  const v = $('#v-objednavky');
+  const d0 = denDatum(objDen);
+  const po = denPosun(objDen, -((d0.getDay() + 6) % 7)); // pondělí týdne
+  const tyden = Array.from({ length: 7 }, (_, i) => denPosun(po, i));
+  const vse = await objednavky.all();
+  const pocty = {};
+  for (const o of vse) if (o.stav !== 'zruseno') pocty[o.datum] = (pocty[o.datum] || 0) + 1;
+  const dne = vse.filter(o => o.datum === objDen && o.stav !== 'zruseno').sort((a, b) => naMin(a.cas) - naMin(b.cas));
+  const odhad = dne.reduce((a, o) => a + (o.stav === 'hotovo' && o.zaplaceno != null ? o.zaplaceno : cenaUkonu(o.ukony)), 0);
+  const ted = new Date(), tedMin = ted.getHours() * 60 + ted.getMinutes(), jeDnes = objDen === dnes();
+  // časová osa s volnými okny
+  const radky = [];
+  let kurzor = PRAC_OD;
+  for (const o of dne) {
+    const z = naMin(o.cas), k = z + (o.delka || 60);
+    const volOd = jeDnes ? Math.max(kurzor, Math.ceil(tedMin / 15) * 15) : kurzor;
+    if (z - volOd >= 30) radky.push(`<button class="volno" data-volno="${naCas(volOd)}"><span class="cas">${naCas(volOd)}</span><span>+ Volno – přidat objednávku</span></button>`);
+    const probiha = jeDnes && tedMin >= z && tedMin < k && o.stav !== 'hotovo';
+    radky.push(`<div class="obj ${o.stav === 'hotovo' ? 'hotovo' : ''} ${probiha ? 'ted' : ''}" data-obj="${o.id}">
+      <span class="cas">${esc(o.cas)}</span>
+      <span class="obj-t"><b>${esc((o.zakaznice && o.zakaznice.jmeno) || o.jmeno || 'Bez jména')}</b>
+        <small>${esc((o.ukony || []).join(' + ') || 'bez úkonu')} · ${delkaText(o.delka || 60)}${probiha ? ' · <em>teď</em>' : ''}</small></span>
+      ${o.stav === 'hotovo' ? `<span class="stav zelena">✓ ${cena(o.zaplaceno || 0)}</span>` : (objDen <= dnes() ? `<button class="tl mini" data-markuj="${o.id}">Namarkovat</button>` : '')}
+    </div>`);
+    kurzor = Math.max(kurzor, k);
+  }
+  const volKonec = jeDnes ? Math.max(kurzor, Math.ceil(tedMin / 15) * 15) : kurzor;
+  if (PRAC_DO - volKonec >= 30) radky.push(`<button class="volno" data-volno="${naCas(volKonec)}"><span class="cas">${naCas(volKonec)}</span><span>+ Volno – přidat objednávku</span></button>`);
+  v.innerHTML = `
+    <div class="kal-hlava"><button class="tl-mini" data-tyden="-7">‹</button><b>${MESICE[d0.getMonth()]} ${d0.getFullYear()}</b><button class="tl-mini" data-tyden="7">›</button>
+      ${objDen !== dnes() ? '<button class="tl sede mini" id="obj-dnes">Dnes</button>' : ''}</div>
+    <div class="tyden">${tyden.map(d => { const x = denDatum(d); return `<button class="den ${d === objDen ? 'akt' : ''} ${d === dnes() ? 'dnes' : ''}" data-den="${d}"><small>${DNY[x.getDay()]}</small><b>${x.getDate()}</b><i>${pocty[d] ? '•'.repeat(Math.min(pocty[d], 4)) : ''}</i></button>`; }).join('')}</div>
+    <p class="den-souhrn">${DNY_CELE[d0.getDay()]} ${d0.getDate()}. ${d0.getMonth() + 1}. · ${dne.length ? `${dne.length} ${dne.length === 1 ? 'objednávka' : dne.length < 5 ? 'objednávky' : 'objednávek'} · odhad tržby ${cena(odhad)}` : 'žádné objednávky'}</p>
+    <div class="osa">${radky.join('')}</div>
+    <button class="tl plovouci" id="obj-nova">+ Objednávka</button>`;
+  v.querySelectorAll('[data-tyden]').forEach(b => b.onclick = () => { objDen = denPosun(objDen, +b.dataset.tyden); kresliObjednavky(); });
+  v.querySelectorAll('[data-den]').forEach(b => b.onclick = () => { objDen = b.dataset.den; kresliObjednavky(); });
+  const od = $('#obj-dnes'); if (od) od.onclick = () => { objDen = dnes(); kresliObjednavky(); };
+  $('#obj-nova').onclick = async () => { if (await upravObjednavku({ datum: objDen })) kresliObjednavky(); };
+  $('.osa', v).onclick = async e => {
+    const mk = e.target.closest('[data-markuj]');
+    if (mk) return namarkujObjednavku(mk.dataset.markuj);
+    const vo = e.target.closest('[data-volno]');
+    if (vo) { if (await upravObjednavku({ datum: objDen, cas: vo.dataset.volno })) kresliObjednavky(); return; }
+    const o = e.target.closest('[data-obj]');
+    if (o) { const x = await objednavky.get(o.dataset.obj); if (x && await upravObjednavku(x)) kresliObjednavky(); }
+  };
+}
+
+// Formulář objednávky; vrací true po uložení/smazání
+function upravObjednavku(o = {}) {
+  return new Promise(res => {
+    let zak = o.zakaznice || null;
+    const vybrane = new Set(o.ukony || []);
+    const delky = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240];
+    const m = modal(`<h3>${o.id ? 'Objednávka' : 'Nová objednávka'}</h3>
+      <button class="kosik-zak" id="o-zak"></button>
+      <div class="dva-vzdy"><label>Datum<input type="date" id="o-datum" value="${esc(o.datum || dnes())}"></label>
+      <label>Čas<input type="time" id="o-cas" step="900" value="${esc(o.cas ? o.cas.padStart(5, '0') : '09:00')}"></label></div>
+      <label>Úkony</label><div class="cipy" id="o-ukony">${N.cenik.map(c => `<button class="cip ${vybrane.has(c.nazev) ? 'akt' : ''}" data-u="${esc(c.nazev)}">${esc(c.nazev)}</button>`).join('')}</div>
+      <label>Délka<select id="o-delka">${delky.map(d => `<option value="${d}" ${(o.delka || 60) === d ? 'selected' : ''}>${delkaText(d)}</option>`).join('')}</select></label>
+      <label>Poznámka<input id="o-pozn" value="${esc(o.poznamka)}"></label>
+      <p class="info" id="o-odhad"></p>
+      <div class="radek-tl">${o.id ? '<button class="tl cervene" data-smaz>Smazat</button>' : ''}<button class="tl sede" data-n>Zrušit</button>
+        ${o.id && o.stav !== 'hotovo' ? '<button class="tl sede" data-mark>Namarkovat</button>' : ''}<button class="tl" data-ok>Uložit</button></div>`, { tridy: 'siroky' });
+    const kresliZak = () => {
+      $('#o-zak', m.el).innerHTML = zak ? `<span class="av mini">${esc(inicialy(zak.jmeno))}</span><b>${esc(zak.jmeno)}</b><small>změnit</small>`
+        : '<span class="av mini prazdny">+</span><span>Vybrat zákaznici</span>';
+      $('#o-odhad', m.el).textContent = vybrane.size ? 'Odhad: ' + cena(cenaUkonu([...vybrane])) : '';
+    };
+    kresliZak();
+    $('#o-zak', m.el).onclick = async () => { const z = await vyberZakaznici(); if (z) { zak = { id: z.id, jmeno: z.jmeno }; kresliZak(); } };
+    $('#o-ukony', m.el).onclick = e => {
+      const b = e.target.closest('[data-u]'); if (!b) return;
+      const n = b.dataset.u; if (vybrane.has(n)) vybrane.delete(n); else vybrane.add(n);
+      b.classList.toggle('akt', vybrane.has(n)); kresliZak();
+    };
+    const data = () => ({ ...o, zakaznice: zak, datum: $('#o-datum', m.el).value || dnes(), cas: naCas(naMin($('#o-cas', m.el).value || '9:00')),
+      ukony: [...vybrane], delka: +$('#o-delka', m.el).value, poznamka: $('#o-pozn', m.el).value.trim(), stav: o.stav || 'objednano' });
+    $('[data-n]', m.el).onclick = () => { m.zavri(); res(false); };
+    $('[data-ok]', m.el).onclick = async () => {
+      if (!zak) return toast('Vyberte zákaznici', 'chyba');
+      const ulozena = await objednavky.put(data()); objDen = ulozena.datum;
+      m.zavri(); toast('Objednávka uložena', 'ok'); res(true);
+    };
+    const sm = $('[data-smaz]', m.el);
+    if (sm) sm.onclick = async () => { if (await potvrd('Smazat objednávku?')) { await objednavky.smaz(o.id); m.zavri(); res(true); } };
+    const mk = $('[data-mark]', m.el);
+    if (mk) mk.onclick = async () => { await objednavky.put(data()); m.zavri(); res(true); namarkujObjednavku(o.id); };
+  });
+}
+
+// Objednávka → košík (úkony s cenami z ceníku + zákaznice)
+async function namarkujObjednavku(id) {
+  const o = await objednavky.get(id); if (!o) return;
+  kosik = (o.ukony || []).map(n => { const c = N.cenik.find(x => x.nazev === n); return { nazev: n, cena: c ? c.cena : 0, mnozstvi: 1 }; });
+  kosikZak = o.zakaznice || null; kosikObj = o.id;
+  prepni('pokladna');
+  kresliKosik();
+  if (kosik.length) otevriKosik(true);
+  toast(`Namarkováno: ${(o.zakaznice && o.zakaznice.jmeno) || ''}`, 'ok');
+}
+
+// ================= ZÁLOHA =================
+async function stahniZalohu() {
+  const data = { verze: 2, datum: new Date().toISOString(), nastaveni: N, doklady: await doklady.all(),
+    zakaznice: await zakaznice.all(), objednavky: await objednavky.all(), citace: {} };
+  const rok = new Date().getFullYear();
+  for (const r of [rok - 1, rok, rok + 1]) data.citace[r] = (await kv.get('citac-' + r)) || 0;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  a.download = `pokladna-zaloha-${dnes()}.json`; a.click();
+  return data.doklady.length;
+}
+
+// ================= PRŮVODCE PŘECHODEM NA OSTRÝ PROVOZ =================
+const jeTestovaci = d => !d.eet || d.eet.prostredi !== 'produkce';
+// Smaže testovací doklady v zařízení a vynuluje číslování (jen roky bez ostrých dokladů)
+async function smazTestovaciMistne() {
+  const vse = await doklady.all();
+  const test = vse.filter(jeTestovaci);
+  await smazDoklady(test.map(d => d.klic));
+  const zbyle = vse.filter(d => !jeTestovaci(d));
+  const roky = new Set(test.map(d => d.id.slice(0, 4)));
+  for (const r of roky) {
+    const max = Math.max(0, ...zbyle.filter(d => d.id.startsWith(r + '-') && d.eet.idPokl === N.eet.idPokl).map(d => parseInt(d.id.slice(5), 10) || 0));
+    await kv.set('citac-' + r, max);
+  }
+  return test;
+}
+async function pruvodceOstry() {
+  let zalohovano = false;
+  const m = modal('<div id="pr-obsah"></div>', { tridy: 'siroky pruvodce' });
+  const kresli = async () => {
+    const vse = await doklady.all();
+    const test = vse.filter(jeTestovaci);
+    const cert = await EET.nactiCertifikat();
+    const ci = cert && cert.info;
+    const k1 = zalohovano || !test.length, k2 = !test.length, k3 = !!ci && !!String(N.eet.idJednotky || '').trim(), k4 = N.eet.prostredi === 'produkce';
+    const rok = new Date().getFullYear();
+    const krok = (n, hotovo, nadpis, obsah) => `<div class="krok ${hotovo ? 'hotovo' : ''}"><span class="krok-c">${hotovo ? '✓' : n}</span><div><b>${nadpis}</b>${obsah}</div></div>`;
+    $('#pr-obsah', m.el).innerHTML = `<h3>Přechod na ostrý provoz</h3>
+      ${krok(1, k1, 'Záloha testovacích dat', zalohovano ? '<small>Záloha stažena.</small>'
+        : `<small>${test.length} testovacích dokladů. Stáhněte si je pro jistotu do souboru.</small><div class="radek-tl vlevo"><button class="tl sede" id="pr-zaloha">Stáhnout zálohu</button></div>`)}
+      ${krok(2, k2, 'Smazat testovací doklady', k2 ? `<small>Hotovo – číslování začne od ${rok}-000001.</small>`
+        : `<small>Smaže ${test.length} dokladů z testovacího prostředí ve všech zařízeních a vynuluje číslování. Zákaznice, objednávky a nastavení zůstanou.</small><div class="radek-tl vlevo"><button class="tl cervene" id="pr-smazat" ${k1 ? '' : 'disabled'}>Smazat testovací doklady</button></div>`)}
+      ${krok(3, k3, 'Ostrý certifikát a provozovna', `<small>Certifikát a číslo provozovny vygenerujete v DIS+ (MOJE daně → EET). Testovací certifikát z Playgroundu v ostrém provozu nefunguje.</small>
+        ${ci ? `<small class="cert-ok">Nahraný certifikát: <b>${esc(ci.eic || '?')}</b> · vydal ${esc(ci.issuer)} · platný do ${new Date(ci.platnyDo).toLocaleDateString('cs-CZ')}</small>` : ''}
+        <label>Číslo evidenční jednotky z DIS+<input id="pr-jedn" inputmode="numeric" value="${esc(N.eet.idJednotky)}"></label>
+        <div class="dva"><label>Ostrý certifikát (.p12)<input type="file" id="pr-cert" accept=".p12,.pfx,application/x-pkcs12"></label>
+        <label>Heslo k certifikátu<input type="password" id="pr-heslo" autocomplete="off"></label></div>
+        <div class="radek-tl vlevo"><button class="tl sede" id="pr-nahrat">${ci ? 'Nahrát jiný certifikát' : 'Nahrát certifikát'}</button></div>`)}
+      ${krok(4, k4, 'Přepnout na ostrý provoz', k4 ? '<small>Tržby se evidují u finanční správy.</small>'
+        : `<small>Nejdřív se odešle zkušební zpráva do ostrého EET v ověřovacím režimu (nic se neeviduje). Když projde, pokladna se přepne.</small>
+        <div class="radek-tl vlevo"><button class="tl" id="pr-prepnout" ${k2 && k3 ? '' : 'disabled'}>Otestovat a přepnout</button></div>`)}
+      <div class="radek-tl"><button class="tl sede" data-z>Zavřít</button></div>`;
+    $('[data-z]', m.el).onclick = () => { m.zavri(); if (vNastaveni()) kresliNastaveni(); };
+    const z = $('#pr-zaloha', m.el); if (z) z.onclick = async () => { await stahniZalohu(); zalohovano = true; kresli(); };
+    const s = $('#pr-smazat', m.el);
+    if (s) s.onclick = async () => {
+      if (!(await potvrd(`Opravdu trvale smazat ${test.length} testovacích dokladů? Nejde to vrátit.`))) return;
+      s.disabled = true; s.textContent = 'Mažu…';
+      try {
+        const smazane = await smazTestovaciMistne();
+        await CLOUD.smazDoklady(smazane.map(d => d.klic));
+        await CLOUD.oznamReset(Date.now());
+        await kv.set('reset-test', Date.now());
+        toast(`Smazáno ${smazane.length} testovacích dokladů`, 'ok');
+      } catch (e) { toast('Mazání selhalo: ' + e.message, 'chyba'); }
+      aktualizujStavEet(); kresli();
+    };
+    $('#pr-jedn', m.el).onchange = async e => { N.eet.idJednotky = e.target.value.trim(); await ulozNastaveni(); kresli(); };
+    $('#pr-nahrat', m.el).onclick = async () => {
+      const f = $('#pr-cert', m.el).files[0];
+      if (!f) return toast('Vyberte soubor .p12', 'chyba');
+      try {
+        const bajty = new Uint8Array(await f.arrayBuffer());
+        const info = await EET.importujCertifikat(bajty, $('#pr-heslo', m.el).value);
+        await kv.set('certifikat-p12', bajty);
+        await CLOUD.ulozCertifikat(bajty, info).catch(() => false);
+        toast('Certifikát nahrán: ' + (info.eic || info.subject), 'ok');
+        aktualizujStavEet(); kresli();
+      } catch (err) { toast(err.message, 'chyba'); }
+    };
+    const p = $('#pr-prepnout', m.el);
+    if (p) p.onclick = async () => {
+      p.disabled = true; p.textContent = 'Testuji ostré EET…';
+      const ted = new Date();
+      const r = await EET.odesliTrzbu({ id: 'TEST-' + ted.getTime(), datTrzby: EET.eetCas(ted), celkem: 1 },
+        { ...N.eet, prostredi: 'produkce', overovaciRezim: true }, { prvniZaslani: true, timeoutMs: 15000 });
+      if (r.stav !== 'overeno') { toast('Ostré EET zprávu nepřijalo: ' + (r.zprava || r.stav), 'chyba'); p.disabled = false; p.textContent = 'Otestovat a přepnout'; return; }
+      if (!(await potvrd('Zkušební zpráva prošla ✓. Přepnout na OSTRÝ provoz? Od teď se tržby skutečně evidují u finanční správy.'))) { p.disabled = false; p.textContent = 'Otestovat a přepnout'; return; }
+      N.eet.prostredi = 'produkce'; N.eet.overovaciRezim = false;
+      await ulozNastaveni(); aktualizujStavEet();
+      toast('Ostrý provoz zapnut ✓', 'ok'); kresli();
+    };
+  };
+  kresli();
+}
+
 // ================= START =================
-const VERZE = '1.14.0';
+const VERZE = '1.15.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
@@ -950,6 +1403,7 @@ async function start() {
   $('#dokl-seznam').onclick = e => { const r = e.target.closest('.dokl'); if (r) detailDokladu(r.dataset.id); };
   $('#preh-den').onchange = kresliPrehled;
   $('#uzaverka').onclick = tiskUzaverky;
+  $$('[data-seg]').forEach(b => b.onclick = () => { if (aktTab !== b.dataset.seg) { history.replaceState({ tab: b.dataset.seg }, ''); prepni(b.dataset.seg, false); } });
   history.replaceState({ tab: 'pokladna' }, '');
   prepni('pokladna', false);
   navazTahZpet();

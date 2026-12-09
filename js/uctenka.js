@@ -93,7 +93,11 @@ export function radkyUctenky(d, f, obr = {}) {
   }
   if (d.eet.prostredi !== 'produkce') t('*** TESTOVACÍ REŽIM ***', { align: 'center', bold: true });
   if (f.ucet) { mezera(6); t('Číslo účtu: ' + f.ucet, { align: 'center' }); }
-  if (qrImg && f.qr && (!f.qrJenPrevod || d.platba === 'qr')) {
+  if (obr.qrPlatba) {
+    // QR Platba s přesnou částkou a VS = číslo dokladu
+    mezera(6); t('QR Platba ' + kc(d.celkem), { align: 'center', bold: true, size: 20 });
+    R.push({ typ: 'obrazek', img: obr.qrPlatba, src: obr.qrPlatba.toDataURL('image/png'), sirka: 220 });
+  } else if (qrImg && f.qr && (!f.qrJenPrevod || d.platba === 'qr')) {
     mezera(6); R.push({ typ: 'obrazek', img: qrImg, src: f.qr, sirka: 200 });
   }
   if (f.paticka) { mezera(10); f.paticka.split('\n').forEach(r => t(r, { align: 'center' })); }
