@@ -150,6 +150,7 @@ function prepni(tab, zapsat = true) {
   $$('.pohled').forEach(p => p.hidden = p.id !== 'v-' + tab);
   const navTab = tab === 'doklady' ? 'prehled' : tab;
   $$('nav button').forEach(b => b.classList.toggle('akt', b.dataset.tab === navTab));
+  $('#hl-nastaveni').classList.toggle('akt', tab === 'nastaveni');
   $$('[data-seg]').forEach(b => b.classList.toggle('akt', b.dataset.seg === tab));
   ({ pokladna: kresliPokladnu, doklady: kresliDoklady, prehled: kresliPrehled, nastaveni: kresliNastaveni,
      objednavky: kresliObjednavky, zakaznice: () => ukazZakaznice((history.state && history.state.zak) || null) })[tab]();
@@ -297,17 +298,45 @@ function navazTahZpet() {
   addEventListener('touchcancel', konec);
 }
 
+async function pridejVlastni(zdroj) {
+  const n = await zeptej('Název položky', 'Služba'); if (!n) return false;
+  const c = cislo(await zeptej('Cena v Kč', '', 'number'));
+  if (!(c > 0)) { toast('Neplatná cena', 'chyba'); return false; }
+  pridej(n.trim(), c);
+  if (zdroj) animujDoKosiku(zdroj, n.trim());
+  return true;
+}
+
+// Prostřední tlačítko + : rychlé akce
+function nabidkaPlus() {
+  const tl = $('#nav-plus');
+  const ik = d => `<span class="ik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`;
+  const m = modal(`
+    <button class="nab-pol" data-a="obj">${ik('<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M12 13v5M9.5 15.5h5"/>')}<span><b>Nová objednávka</b><small>Termín pro zákaznici</small></span></button>
+    <button class="nab-pol" data-a="zak">${ik('<circle cx="10" cy="8" r="4"/><path d="M3 21c.7-3.8 3.5-6 7-6 1.6 0 3 .4 4.2 1.2M18 14v6M15 17h6"/>')}<span><b>Nová zákaznice</b><small>Přidat do kartotéky</small></span></button>
+    <button class="nab-pol" data-a="vl">${ik('<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M12 7v6M9 10h6"/>')}<span><b>Vlastní položka</b><small>Do košíku s vlastní cenou</small></span></button>
+    <button class="tl sede" data-n style="width:100%;margin-top:4px">Zavřít</button>`, { tridy: 'nabidka' });
+  m.el.classList.add('spodni');
+  tl.classList.add('otevreno');
+  const zavri = () => { tl.classList.remove('otevreno'); m.zavri(); };
+  m.el.addEventListener('click', e => { if (e.target === m.el) tl.classList.remove('otevreno'); });
+  $('[data-n]', m.el).onclick = zavri;
+  m.el.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+    zavri();
+    const a = b.dataset.a;
+    if (a === 'obj') { if (await upravObjednavku({ datum: aktTab === 'objednavky' && objDen ? objDen : dnes() })) prepni('objednavky'); }
+    else if (a === 'zak') { const z = await upravZakaznici(); if (z) otevriZakaznici(z.id); }
+    else { if (aktTab !== 'pokladna') prepni('pokladna'); if (await pridejVlastni(null)) { toast('Přidáno do košíku', 'ok'); } }
+  });
+}
+
 function navazPokladnu() {
   $('#kosik-lista').onclick = () => otevriKosik(true);
   $('#kosik-zpet').onclick = () => otevriKosik(false);
   $('#sluzby').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.vlastni !== undefined) {
-      const n = await zeptej('Název položky', 'Služba'); if (!n) return;
-      const c = cislo(await zeptej('Cena v Kč', '', 'number'));
-      if (!(c > 0)) return toast('Neplatná cena', 'chyba');
-      pridej(n.trim(), c);
-      animujDoKosiku(b, n.trim());
+      pridejVlastni(b);
     } else {
       const s = N.cenik[+b.dataset.i]; pridej(s.nazev, s.cena);
       animujDoKosiku(b, s.nazev);
@@ -1410,13 +1439,15 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.15.1';
+const VERZE = '1.16.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
   await nactiQr();
   navazPokladnu();
-  $('nav').onclick = e => { const b = e.target.closest('button'); if (b) prepni(b.dataset.tab); };
+  $('nav').onclick = e => { const b = e.target.closest('button[data-tab]'); if (b) prepni(b.dataset.tab); };
+  $('#hl-nastaveni').onclick = () => prepni('nastaveni');
+  $('#nav-plus').onclick = nabidkaPlus;
   $('#dokl-den').onchange = kresliDoklady;
   $('#dokl-vse').onclick = () => { $('#dokl-den').value = ''; $('#dokl-den').dataset.vse = '1'; kresliDokladyVse(); };
   $('#dokl-seznam').onclick = e => { const r = e.target.closest('.dokl'); if (r) detailDokladu(r.dataset.id); };

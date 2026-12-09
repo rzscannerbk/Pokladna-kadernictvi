@@ -207,11 +207,40 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
 .krok-c{width:30px;height:30px;border-radius:50%;background:#ece6f2;display:grid;place-items:center;font-weight:700;flex:none}
 .krok.hotovo .krok-c{background:var(--zel);color:#fff}.krok .cert-ok{color:var(--zel)}
 .krok label{margin-top:8px}
+
+/* Ozubené kolo v hlavičce */
+.hl-ozubene{flex:none;width:40px;height:40px;margin-right:-6px;border:0;border-radius:12px;background:rgba(255,255,255,.08);color:#fff;display:grid;place-items:center}
+.hl-ozubene svg{width:23px;height:23px}.hl-ozubene.akt{background:var(--akc)}
+.hl-ozubene:active{transform:scale(.92)}
+/* Prostřední tlačítko + */
+nav{position:relative;align-items:flex-end}
+.nav-plus{flex:none!important;width:72px;padding:0!important;display:flex;justify-content:center;align-self:flex-start}
+.nav-plus span{position:relative;width:60px;height:60px;margin-top:-24px;border-radius:50%;background:linear-gradient(145deg,#9d5cff,var(--akc2));color:#fff;
+  display:grid;place-items:center;box-shadow:0 6px 18px rgba(108,43,217,.45),0 0 0 5px #fff}
+.nav-plus span svg{width:28px;height:28px;position:relative;z-index:1;transition:transform .25s}
+.nav-plus span::before,.nav-plus span::after{content:'';position:absolute;inset:0;border-radius:50%;background:var(--akc);opacity:.45;animation:pulz 2.4s ease-out infinite;z-index:-1}
+.nav-plus span::after{animation-delay:1.2s}
+.nav-plus:active span{transform:scale(.93)}
+.nav-plus.otevreno span svg{transform:rotate(45deg)}
+@keyframes pulz{0%{transform:scale(1);opacity:.45}100%{transform:scale(1.75);opacity:0}}
+@media (prefers-reduced-motion: reduce){.nav-plus span::before,.nav-plus span::after{animation:none;opacity:0}}
+/* Nabídka po klepnutí na + */
+.modal-bg.spodni{align-items:flex-end;padding:0}
+.modal.nabidka{width:min(520px,100%);border-radius:22px 22px 0 0;padding:10px 16px calc(16px + env(safe-area-inset-bottom));animation:vyjed .22s ease-out}
+.nabidka::before{content:'';display:block;width:40px;height:5px;border-radius:3px;background:#ddd5e6;margin:0 auto 12px}
+.nab-pol{display:flex;align-items:center;gap:14px;width:100%;border:0;background:#faf8fc;border-radius:14px;padding:14px;margin-bottom:8px;font:inherit;text-align:left}
+.nab-pol .ik{width:44px;height:44px;border-radius:12px;background:#efe6ff;color:var(--akc2);display:grid;place-items:center;flex:none}
+.nab-pol .ik svg{width:24px;height:24px}.nab-pol b,.nab-pol small{display:block}.nab-pol small{color:var(--sede);font-size:13px}
+@keyframes vyjed{from{transform:translateY(100%)}}
 #kosik-lista,#kosik-hlava{display:none}
 /* ---------- Mobilní telefon ---------- */
 @media (max-width:760px){
   header{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))}
-  header h1{font-size:16px}
+  header h1{font-size:16px;overflow:hidden}
+  header h1 .j{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header{gap:9px}
+  header .stav{padding:3px 7px}
+  .hl-ozubene{width:36px;height:36px;margin-right:-4px}
   header h1 .k{display:block;font-size:12px;letter-spacing:.4px;text-transform:uppercase;opacity:.7}
   header .znacka{height:30px}
   #v-pokladna{display:block;height:100%}
@@ -281,7 +310,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
   u.addEventListener('click', skryj);
 })();
 </script>
-<header><svg class="znacka" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="50 140 412 222"><path d="M178.73000000000002 330.0 148.07 274.35H139.46V330.0H103.55V182.58H163.82Q181.25 182.58 193.535 188.67000000000002Q205.82 194.76 211.91 205.365Q218.0 215.97 218.0 228.99Q218.0 243.69 209.70499999999998 255.24Q201.41 266.79 185.24 271.62L219.26 330.0ZM139.46 248.94H161.72Q171.59 248.94 176.52499999999998 244.11Q181.45999999999998 239.28 181.45999999999998 230.46Q181.45999999999998 222.06 176.52499999999998 217.23000000000002Q171.59 212.4 161.72 212.4H139.46Z" fill="#ffffff"/><path d="M372.33 229.2Q368.34 221.85000000000002 360.885 217.965Q353.42999999999995 214.07999999999998 343.34999999999997 214.07999999999998Q325.91999999999996 214.07999999999998 315.41999999999996 225.52499999999998Q304.91999999999996 236.97 304.91999999999996 256.08Q304.91999999999996 276.45 315.94499999999994 287.895Q326.96999999999997 299.34 346.28999999999996 299.34Q359.52 299.34 368.655 292.62Q377.78999999999996 285.9 381.99 273.3H336.41999999999996V246.84H414.53999999999996V280.23Q410.54999999999995 293.67 400.995 305.22Q391.44 316.77 376.74 323.90999999999997Q362.03999999999996 331.05 343.56 331.05Q321.71999999999997 331.05 304.605 321.495Q287.49 311.94 277.935 294.93Q268.38 277.92 268.38 256.08Q268.38 234.24 277.935 217.125Q287.49 200.01 304.5 190.45499999999998Q321.51 180.9 343.34999999999997 180.9Q369.81 180.9 387.975 193.71Q406.14 206.52 412.02 229.2Z" fill="#ffffff"/><g transform="translate(256 250) rotate(-22) scale(1.0)" fill="none" stroke-linecap="round" stroke-width="30.00"><circle cx="-30" cy="62" r="20" stroke="#2b2235"/><circle cx="30" cy="62" r="20" stroke="#2b2235"/><path d="M17 46 L-28 -70 M-17 46 L28 -70" stroke="#2b2235"/></g><g transform="translate(256 250) rotate(-22) scale(1.0)" fill="none" stroke-linecap="round" stroke-width="12.00"><circle cx="-30" cy="62" r="20" stroke="#f5b8d0"/><circle cx="30" cy="62" r="20" stroke="#f5b8d0"/><path d="M17 46 L-28 -70 M-17 46 L28 -70" stroke="#f5b8d0"/></g></svg><h1><span class="k">Kadeřnictví</span> <span class="j">Radka Grénarová</span></h1><span id="eet-stav" class="stav">EET</span></header>
+<header><svg class="znacka" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="50 140 412 222"><path d="M178.73000000000002 330.0 148.07 274.35H139.46V330.0H103.55V182.58H163.82Q181.25 182.58 193.535 188.67000000000002Q205.82 194.76 211.91 205.365Q218.0 215.97 218.0 228.99Q218.0 243.69 209.70499999999998 255.24Q201.41 266.79 185.24 271.62L219.26 330.0ZM139.46 248.94H161.72Q171.59 248.94 176.52499999999998 244.11Q181.45999999999998 239.28 181.45999999999998 230.46Q181.45999999999998 222.06 176.52499999999998 217.23000000000002Q171.59 212.4 161.72 212.4H139.46Z" fill="#ffffff"/><path d="M372.33 229.2Q368.34 221.85000000000002 360.885 217.965Q353.42999999999995 214.07999999999998 343.34999999999997 214.07999999999998Q325.91999999999996 214.07999999999998 315.41999999999996 225.52499999999998Q304.91999999999996 236.97 304.91999999999996 256.08Q304.91999999999996 276.45 315.94499999999994 287.895Q326.96999999999997 299.34 346.28999999999996 299.34Q359.52 299.34 368.655 292.62Q377.78999999999996 285.9 381.99 273.3H336.41999999999996V246.84H414.53999999999996V280.23Q410.54999999999995 293.67 400.995 305.22Q391.44 316.77 376.74 323.90999999999997Q362.03999999999996 331.05 343.56 331.05Q321.71999999999997 331.05 304.605 321.495Q287.49 311.94 277.935 294.93Q268.38 277.92 268.38 256.08Q268.38 234.24 277.935 217.125Q287.49 200.01 304.5 190.45499999999998Q321.51 180.9 343.34999999999997 180.9Q369.81 180.9 387.975 193.71Q406.14 206.52 412.02 229.2Z" fill="#ffffff"/><g transform="translate(256 250) rotate(-22) scale(1.0)" fill="none" stroke-linecap="round" stroke-width="30.00"><circle cx="-30" cy="62" r="20" stroke="#2b2235"/><circle cx="30" cy="62" r="20" stroke="#2b2235"/><path d="M17 46 L-28 -70 M-17 46 L28 -70" stroke="#2b2235"/></g><g transform="translate(256 250) rotate(-22) scale(1.0)" fill="none" stroke-linecap="round" stroke-width="12.00"><circle cx="-30" cy="62" r="20" stroke="#f5b8d0"/><circle cx="30" cy="62" r="20" stroke="#f5b8d0"/><path d="M17 46 L-28 -70 M-17 46 L28 -70" stroke="#f5b8d0"/></g></svg><h1><span class="k">Kadeřnictví</span> <span class="j">Radka Grénarová</span></h1><span id="eet-stav" class="stav">EET</span><button id="hl-nastaveni" class="hl-ozubene" aria-label="Nastavení"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></header>
 <main>
   <div id="v-pokladna" class="pohled">
     <div id="sluzby"></div>
@@ -319,9 +348,9 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
 <nav>
   <button data-tab="pokladna"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>Úkon</button>
   <button data-tab="objednavky"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M7.5 13.5h3M13.5 13.5h3M7.5 17h3"/></svg>Objednávky</button>
+  <button class="nav-plus" id="nav-plus" aria-label="Přidat"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span></button>
   <button data-tab="zakaznice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>Zákaznice</button>
   <button data-tab="prehled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Přehled</button>
-  <button data-tab="nastaveni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Nastavení</button>
 </nav>
 <div id="toasty"></div>
 <div id="tisk-oblast"></div>
