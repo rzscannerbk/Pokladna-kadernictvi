@@ -8,7 +8,7 @@ const denText = d => `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`;
 const casText = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const lokalniDen = iso => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const castka = n => (Math.round(n * 100) / 100).toLocaleString('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[  ]/g, ' ') + ' Kč';
-const STAV_EET = { ok: 'zaevidováno', ceka: 'čeká', nedostupne: 'čeká', chyba: 'odmítnuto', overeno: 'ověřovací režim' };
+const STAV_EET = { test: 'testovací', ok: 'zaevidováno', ceka: 'čeká', nedostupne: 'čeká', chyba: 'odmítnuto', overeno: 'ověřovací režim' };
 
 // Souhrn dokladů za období
 export function souhrn(doklady) {

@@ -88,6 +88,8 @@ export function radkyUctenky(d, f, obr = {}) {
   if (d.eet.pok) {
     t('POK:', { size: 20 });
     t(d.eet.pok, { size: 18, wrap: true });
+  } else if (d.test) {
+    t('Testovací doklad – neevidováno.', { size: 20 });
   } else {
     t('Tržba bude zaevidována dodatečně.', { size: 20 });
   }

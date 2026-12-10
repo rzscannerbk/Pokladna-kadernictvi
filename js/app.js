@@ -555,7 +555,7 @@ async function aktualizujStavEet() {
 }
 
 // ================= DOKLADY =================
-const STAVY = { ok: ['✓ EET', 'zelena'], ceka: ['čeká', 'oranzova'], nedostupne: ['čeká', 'oranzova'], chyba: ['odmítnuto', 'cervena'], overeno: ['ověřeno', 'seda'] };
+const STAVY = { test: ['testovací', 'seda'], ok: ['✓ EET', 'zelena'], ceka: ['čeká', 'oranzova'], nedostupne: ['čeká', 'oranzova'], chyba: ['odmítnuto', 'cervena'], overeno: ['ověřeno', 'seda'] };
 async function kresliDoklady() {
   const den = $('#dokl-den').value || dnes();
   $('#dokl-den').value = den;
@@ -584,8 +584,8 @@ async function detailDokladu(id) {
     <p class="info">Pokusů o odeslání: ${d.eet.pokusy}${d.eet.posledniPokus ? ', naposledy ' + casText(d.eet.posledniPokus) : ''}</p>
     <div class="radek-tl">
       <button class="tl sede" data-z>Zavřít</button>
-      ${d.eetStav !== 'ok' && d.eet.idPokl === N.eet.idPokl ? '<button class="tl" data-eet>Odeslat do EET</button>' : ''}
-      ${!d.storno && !uzStornovan ? '<button class="tl cervene" data-storno>Storno</button>' : ''}
+      ${d.eetStav !== 'ok' && !d.test && d.eet.idPokl === N.eet.idPokl ? '<button class="tl" data-eet>Odeslat do EET</button>' : ''}
+      ${!d.storno && !uzStornovan && !d.test ? '<button class="tl cervene" data-storno>Storno</button>' : ''}
       <button class="tl" data-tisk>Tisk</button>
     </div>`, { tridy: 'siroky' });
   $('[data-z]', m.el).onclick = m.zavri;
@@ -614,7 +614,7 @@ async function souhrnDne(den) {
   for (const d of seznam) {
     s.celkem += d.celkem; s[d.platba] = (s[d.platba] || 0) + d.celkem;
     if (d.storno) { s.storna++; s.stornoKc += d.celkem; } else s.vystaveno++;
-    if (d.eetStav !== 'ok') s.cekaEet++;
+    if (d.eetStav !== 'ok' && !d.test) s.cekaEet++;
   }
   s.platne = s.vystaveno - s.storna; // prodeje, které nebyly stornovány
   const sluzby = {};
@@ -933,7 +933,7 @@ async function kresliNastaveni() {
   </div></details>
 
   ${N.eet.prostredi !== 'produkce' ? `<details class="karta-n" data-k="testdata" ${otevreneKarty.has('testdata') ? 'open' : ''}><summary><span>Testovací data</span><small>na zkoušení</small></summary><div class="karta-obsah">
-    <p class="info">Naplní pokladnu smyšlenými zákaznicemi a objednávkami na prosinec a leden (jen pracovní dny, 8–18 h, různě vytížené). Všechna jsou označená jako testovací a jedním tlačítkem se zase odstraní. Doklady ani EET se nezakládají.</p>
+    <p class="info">Naplní pokladnu smyšlenými zákaznicemi a objednávkami na prosinec a leden (jen pracovní dny, 8–18 h, různě vytížené). K objednávkám před dneškem vytvoří i zaplacené doklady (řada T…), takže je uvidíte v Dokladech, Přehledu, uzávěrce i exportu. Do EET se neodesílají a čísla skutečných dokladů nezabírají. Vše se jedním tlačítkem zase odstraní.</p>
     <p class="info" id="test-stav"></p>
     <div class="radek-tl vlevo"><button class="tl" id="test-naplnit">Naplnit testovacími daty</button><button class="tl cervene" id="test-smazat">Odstranit testovací data</button></div>
   </div></details>` : ''}
@@ -1078,22 +1078,22 @@ function navazNastaveni() {
   $('#zaloha-stahnout').onclick = stahniZalohu;
   if ($('#test-naplnit')) {
     const stav = async () => {
-      const z = (await zakaznice.all()).filter(x => x.test).length, o = (await objednavky.all()).filter(x => x.test).length;
-      $('#test-stav').textContent = z || o ? `Teď je v pokladně ${z} testovacích zákaznic a ${o} testovacích objednávek.` : 'Testovací data teď v pokladně nejsou.';
+      const z = (await zakaznice.all()).filter(x => x.test).length, o = (await objednavky.all()).filter(x => x.test).length, dk = (await doklady.all()).filter(x => x.test).length;
+      $('#test-stav').textContent = z || o || dk ? `Teď je v pokladně ${z} testovacích zákaznic, ${o} objednávek a ${dk} dokladů.` : 'Testovací data teď v pokladně nejsou.';
     };
     stav();
     $('#test-naplnit').onclick = async e => {
       const t = e.currentTarget;
-      if ((await zakaznice.all()).some(x => x.test) && !(await potvrd('Testovací data už v pokladně jsou. Nahradit je novými?'))) return;
+      if (((await zakaznice.all()).some(x => x.test) || (await doklady.all()).some(x => x.test)) && !(await potvrd('Testovací data už v pokladně jsou. Nahradit je novými?'))) return;
       t.disabled = true; t.textContent = 'Plním…';
       await smazTestovaciData();
       const r = await naplnTestovaciData();
       t.disabled = false; t.textContent = 'Naplnit testovacími daty';
-      toast(`Přidáno ${r.zak} zákaznic a ${r.obj} objednávek`, 'ok'); stav();
+      toast(`Přidáno ${r.zak} zákaznic, ${r.obj} objednávek a ${r.dokl} dokladů`, 'ok'); stav();
     };
     $('#test-smazat').onclick = async () => {
       if (!(await potvrd('Odstranit všechny testovací zákaznice a objednávky? Skutečná data zůstanou.'))) return;
-      const r = await smazTestovaciData(); toast(`Odstraněno ${r.zak} zákaznic a ${r.obj} objednávek`, 'ok'); stav();
+      const r = await smazTestovaciData(); toast(`Odstraněno ${r.zak} zákaznic, ${r.obj} objednávek a ${r.dokl} dokladů`, 'ok'); stav();
     };
   }
   const pr = $('#pruvodce'); if (pr) pr.onclick = pruvodceOstry;
@@ -1460,9 +1460,14 @@ async function namarkujObjednavku(id) {
 // ================= TESTOVACÍ DATA =================
 async function smazTestovaciData() {
   let zak = 0, obj = 0;
+  const tDokl = (await doklady.all()).filter(d => d.test);
+  if (tDokl.length) {
+    await smazDoklady(tDokl.map(d => d.klic));
+    try { await CLOUD.smazDoklady(tDokl.map(d => d.klic)); } catch (e) { /* offline – smaže se příště */ }
+  }
   for (const z of (await zakaznice.all()).filter(x => x.test)) { await zakaznice.smaz(z.id); zak++; }
   for (const o of (await objednavky.all()).filter(x => x.test)) { await objednavky.smaz(o.id); obj++; }
-  return { zak, obj };
+  return { zak, obj, dokl: tDokl.length };
 }
 async function naplnTestovaciData() {
   let sem = 20261209; // stále stejná „náhoda“
@@ -1516,7 +1521,28 @@ async function naplnTestovaciData() {
       cas += delka + (nah() < 0.35 ? vyber([15, 30, 60]) : 0); // občas mezera
     }
   }
-  return { zak: zakaznicky.length, obj };
+  // Doklady k zaplaceným (minulým) objednávkám – vlastní řada T…, do EET se neodesílají
+  const minule = (await objednavky.all()).filter(o => o.test && o.stav === 'hotovo').sort((a, b) => a.datum.localeCompare(b.datum) || naMin(a.cas) - naMin(b.cas));
+  let n = 0, dokl = 0;
+  for (const o of minule) {
+    const polozky = o.ukony.map(nz => { const c = N.cenik.find(x => x.nazev === nz); return { nazev: nz, cena: c ? c.cena : 0, mnozstvi: 1 }; });
+    const celkem = polozky.reduce((a, p) => a + p.cena, 0);
+    const [r, m, dd] = o.datum.split('-').map(Number);
+    const konec = naMin(o.cas) + (o.delka || 60);
+    const ted = new Date(r, m - 1, dd, Math.floor(konec / 60), konec % 60, Math.floor(nah() * 60));
+    const pl = nah(), platba = pl < 0.6 ? 'hotove' : pl < 0.85 ? 'karta' : 'qr';
+    const id = `T${r}-${String(++n).padStart(6, '0')}`;
+    const d = await doklady.put({ id, cas: ted.toISOString(), datTrzby: EET.eetCas(ted), polozky, celkem, platba,
+      prijato: platba === 'hotove' ? Math.ceil(celkem / 100) * 100 + (nah() < 0.3 ? 100 : 0) : null, storno: null,
+      zakaznice: o.zakaznice, eetStav: 'test', test: true,
+      eet: { prostredi: N.eet.prostredi, idJednotky: N.eet.idJednotky, idPokl: N.eet.idPokl, pok: null, pokusy: 0, zprava: 'Testovací doklad – neodesílá se do EET' } });
+    await objednavky.put({ ...o, dokladKlic: d.klic, zaplaceno: celkem });
+    dokl++;
+  }
+  // ať noční automatická uzávěrka netiskne zpětně testovací dny
+  const vcera = denPosun(dnes(), -1);
+  if (((await kv.get('uzaverka-posledni')) || '') < vcera) await kv.set('uzaverka-posledni', vcera);
+  return { zak: zakaznicky.length, obj, dokl };
 }
 const noveIdTest = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -1540,7 +1566,7 @@ async function smazTestovaciMistne() {
   const test = vse.filter(jeTestovaci);
   await smazDoklady(test.map(d => d.klic));
   const zbyle = vse.filter(d => !jeTestovaci(d));
-  const roky = new Set(test.map(d => d.id.slice(0, 4)));
+  const roky = new Set(test.filter(d => /^\d{4}-/.test(d.id)).map(d => d.id.slice(0, 4)));
   for (const r of roky) {
     const max = Math.max(0, ...zbyle.filter(d => d.id.startsWith(r + '-') && d.eet.idPokl === N.eet.idPokl).map(d => parseInt(d.id.slice(5), 10) || 0));
     await kv.set('citac-' + r, max);
@@ -1639,7 +1665,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.22.0';
+const VERZE = '1.23.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
