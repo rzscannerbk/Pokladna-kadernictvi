@@ -647,7 +647,17 @@ async function kresliPrehled() {
       `<tr><td>${esc(n)}</td><td>${v.ks}×</td><td>${cena(v.kc)}</td></tr>`).join('') || '<tr><td>Žádné tržby</td></tr>'}</table>`;
 }
 async function tiskUzaverky() {
-  await tiskniRadky(await radkyUzaverky($('#preh-den').value || dnes()));
+  const den = $('#preh-den').value || dnes();
+  const R = await radkyUzaverky(den);
+  const d = denDatum(den);
+  const m = modal(`<h3>Náhled uzávěrky – ${DNY_CELE[d.getDay()].toLowerCase()} ${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}</h3>
+    <div class="nahled">${uctenkaNaHtml(R)}</div>
+    <div class="radek-tl"><button class="tl sede" data-z>Zavřít</button><button class="tl" data-tisk>Vytisknout</button></div>`, { tridy: 'siroky' });
+  $('[data-z]', m.el).onclick = m.zavri;
+  $('[data-tisk]', m.el).onclick = async e => {
+    const t = e.currentTarget; t.disabled = true; t.textContent = 'Tisknu…';
+    try { await tiskniRadky(R); m.zavri(); } finally { t.disabled = false; t.textContent = 'Vytisknout'; }
+  };
 }
 
 // ---------------- Automatická denní uzávěrka ----------------
@@ -1665,7 +1675,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.23.0';
+const VERZE = '1.23.1';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
