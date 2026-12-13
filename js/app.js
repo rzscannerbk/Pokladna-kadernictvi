@@ -720,8 +720,9 @@ async function radkyUzaverky(den) {
   const lr = (l, r, o = {}) => R.push({ typ: 'lr', l, r, ...o });
   const logo = obrazky().logo;
   if (logo && N.firma.logoNaUctence !== false) {
-    const { maly, velky } = rozdelNazev(N.firma.nazev || 'Kadeřnictví');
-    R.push({ typ: 'hlavicka', img: logo, maly, velky }); R.push({ typ: 'mezera', h: 8 });
+    const { maly, velky, jmeno } = rozdelNazev(N.firma.nazev || 'Kadeřnictví');
+    R.push({ typ: 'hlavicka', img: logo, maly, velky: jmeno }); R.push({ typ: 'mezera', h: 8 });
+    if (jmeno !== velky) t(velky, { align: 'center' });
   } else t(N.firma.nazev, { align: 'center', size: 28, bold: true });
   t('DENNÍ UZÁVĚRKA', { align: 'center', bold: true });
   t(new Date(den).toLocaleDateString('cs-CZ'), { align: 'center' });
@@ -1871,7 +1872,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.24.0';
+const VERZE = '1.24.1';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();

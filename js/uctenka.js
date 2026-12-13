@@ -14,7 +14,9 @@ export function casText(iso) {
 // Rozdělení názvu na malý horní řádek a velký spodní („Kadeřnictví“ / „Radka Grénarová“)
 export function rozdelNazev(nazev) {
   const m = String(nazev || '').trim().match(/^(Kadeřnictví|Kadeřnice|Holičství|Salon|Studio)\s+(.+)$/i);
-  return m ? { maly: m[1].toUpperCase(), velky: m[2] } : { maly: '', velky: String(nazev || '').trim() };
+  const velky = m ? m[2] : String(nazev || '').trim();
+  // do hlavičky s logem jen první slovo (křestní jméno), celé jméno se vypíše pod ní
+  return { maly: m ? m[1].toUpperCase() : '', velky, jmeno: m ? velky.split(/\s+/)[0] : velky };
 }
 
 // Hlavička účtenky: logo vlevo, vpravo dva řádky textu (vykreslí se jako obrázek → stejně na všech tiskárnách)
@@ -56,9 +58,10 @@ export function radkyUctenky(d, f, obr = {}) {
   const mezera = (h = 8) => R.push({ typ: 'mezera', h });
 
   if (logoImg && f.logoNaUctence !== false) {
-    const { maly, velky } = rozdelNazev(f.nazev || 'Kadeřnictví');
-    R.push({ typ: 'hlavicka', img: logoImg, maly, velky });
+    const { maly, velky, jmeno } = rozdelNazev(f.nazev || 'Kadeřnictví');
+    R.push({ typ: 'hlavicka', img: logoImg, maly, velky: jmeno });
     R.push({ typ: 'mezera', h: 6 });
+    if (jmeno !== velky) t(velky, { align: 'center' });
   } else t(f.nazev || 'Kadeřnictví', { align: 'center', size: 30, bold: true });
   (f.adresa || '').split('\n').filter(Boolean).forEach(r => t(r, { align: 'center' }));
   if (f.ico) t('IČO: ' + f.ico, { align: 'center' });
