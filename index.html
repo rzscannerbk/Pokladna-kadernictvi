@@ -326,6 +326,27 @@ nav{position:relative;align-items:flex-end}
 .cen-det .tri{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.cen-det .tri label{font-size:12px;min-width:0}.cen-det .tri input{width:100%;box-sizing:border-box}
 .pruh-faze{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;margin:10px 0 6px}
 .pruh-faze i{display:block;background:var(--akc)}.pruh-faze i.ceka{background:repeating-linear-gradient(135deg,#f6f0ff 0 5px,#d9c7f7 5px 10px)}
+
+/* Sklad a nákup */
+.sk-hlava,.sk-r{display:grid;grid-template-columns:minmax(0,1fr) 62px 54px 66px;gap:5px;align-items:center}
+.sk-hlava{font-size:12px;color:var(--sede);margin-bottom:4px}.sk-r{padding:6px 0;border-bottom:1px solid var(--cara)}
+.sk-n input[data-sn]{width:100%;box-sizing:border-box;font-weight:600}
+.sk-n small{display:flex;align-items:center;gap:4px;color:var(--sede);font-size:12px;margin-top:4px}
+.sk-n small input{width:62px;padding:4px 6px;font-size:13px}.sk-n small select{padding:3px 4px;font-size:13px;width:auto}
+.sk-r>input{width:100%;box-sizing:border-box;text-align:right}.sk-r>input.malo{border-color:#c2185b;color:#a3245a;font-weight:700;background:#fde4ee}
+.sk-tl{display:flex;gap:3px}.sk-tl .tl-mini{width:auto;min-width:30px;padding:0 5px;font-size:13px}
+#v-nastaveni label.ch{display:flex;flex-direction:row;align-items:center;gap:10px;margin-top:10px}
+#v-nastaveni label.ch input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--akc)}
+.mat{margin-top:12px;padding-top:10px;border-top:1px dashed #d9cfe6}.mat>b{display:block;font-size:13px;margin-bottom:6px}
+.mat-r{display:grid;grid-template-columns:1fr 64px 26px 32px;gap:6px;align-items:center;margin-bottom:6px}
+.mat-r select,.mat-r input{width:100%;box-sizing:border-box;min-width:0}.mat-r span{font-size:12px;color:var(--sede)}
+.tl.siroke{width:100%;margin-top:14px}
+.nak-sekce{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--sede);margin:14px 0 4px}
+.nak-r{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--cara)}
+.nak-r input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--akc)}
+.nak-t{flex:1;min-width:0}.nak-t b{display:block;font-size:15px}.nak-t small{display:block;font-size:12px;color:var(--sede)}
+.nak-v{font-weight:700;white-space:nowrap;color:var(--akc2)}.nak-r.ok .nak-v{color:#1d6b48;font-weight:600}.nak-r.ok{opacity:.75}
+.nak-r.dochazi .nak-v{color:#a86500;font-weight:600}
 #kosik-lista,#kosik-hlava{display:none}
 /* ---------- Mobilní telefon ---------- */
 @media (max-width:760px){

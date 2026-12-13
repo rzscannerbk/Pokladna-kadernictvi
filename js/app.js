@@ -29,7 +29,7 @@ const VYCHOZI = {
     { nazev: 'Úprava vousů', cena: 150 }, { nazev: 'Regenerace vlasů', cena: 200 },
   ],
   eet: { prostredi: 'playground', idJednotky: '1', idPokl: 'TABLET1', overovaciRezim: false },
-  tisk: { zpusob: 'bluetooth', automaticky: true, epsonIp: EPSON.VYCHOZI_IP, autoUzaverka: true, autoCas: '22:00' },
+  tisk: { zpusob: 'bluetooth', automaticky: true, epsonIp: EPSON.VYCHOZI_IP, autoUzaverka: true, autoCas: '22:00', autoNakup: true, nakupCas: '10:00' },
 };
 let N; // aktuální nastavení
 async function nactiNastaveni() {
@@ -39,10 +39,12 @@ async function nactiNastaveni() {
     cenik: s.cenik || VYCHOZI.cenik,
     eet: { ...VYCHOZI.eet, ...s.eet },
     tisk: { ...VYCHOZI.tisk, ...s.tisk },
+    sklad: s.sklad || null,
   };
+  if (!N.sklad) N.sklad = (typeof VYCHOZI_SKLAD !== 'undefined' ? VYCHOZI_SKLAD : []).map(x => ({ ...x }));
 }
 // Společná část nastavení (sdílí se přes cloud); tiskárna a označení pokladny zůstávají v zařízení
-const spolecne = () => ({ firma: N.firma, cenik: N.cenik, eet: { prostredi: N.eet.prostredi, idJednotky: N.eet.idJednotky, overovaciRezim: !!N.eet.overovaciRezim }, upd: N.updSpolecne || 0 });
+const spolecne = () => ({ firma: N.firma, cenik: N.cenik, sklad: N.sklad, eet: { prostredi: N.eet.prostredi, idJednotky: N.eet.idJednotky, overovaciRezim: !!N.eet.overovaciRezim }, upd: N.updSpolecne || 0 });
 const ulozNastaveni = () => { N.updSpolecne = Date.now(); CLOUD.ulozNastaveni(spolecne()); return kv.set('nastaveni', N); };
 let cloudCert = null; // certifikát uložený v cloudu (obnova heslem)
 
@@ -459,6 +461,7 @@ async function vytvorDoklad({ polozky, celkem, platba, prijato = null, storno = 
     eet: { prostredi: N.eet.prostredi, idJednotky: N.eet.idJednotky, idPokl: N.eet.idPokl, pok: null, pokusy: 0, zprava: '' },
   };
   Object.assign(d, await doklady.put(d));
+  try { await odectiMaterial(d); } catch (e) { console.warn('sklad', e); }
   await evidujDoklad(d, 3000);
   return d;
 }
@@ -647,7 +650,9 @@ async function kresliPrehled() {
     ${s.cekaEet ? `<p class="info varovani">${s.cekaEet} doklad(ů) z tohoto dne není potvrzeno v EET.</p>` : ''}
     <h3>Služby</h3>
     <table class="tab">${Object.entries(s.sluzby).sort((a, b) => b[1].kc - a[1].kc).map(([n, v]) =>
-      `<tr><td>${esc(n)}</td><td>${v.ks}×</td><td>${cena(v.kc)}</td></tr>`).join('') || '<tr><td>Žádné tržby</td></tr>'}</table>`;
+      `<tr><td>${esc(n)}</td><td>${v.ks}×</td><td>${cena(v.kc)}</td></tr>`).join('') || '<tr><td>Žádné tržby</td></tr>'}</table>
+    <button class="tl sede siroke" id="preh-nakup">Nákup materiálu na příští týden</button>`;
+  $('#preh-nakup').onclick = () => oknoNakupu();
 }
 async function tiskUzaverky() {
   const den = $('#preh-den').value || dnes();
@@ -823,7 +828,7 @@ CLOUD.priZmene(async (typ, data) => {
     if (aktTab === 'doklady') kresliDoklady(); else if (aktTab === 'prehled') kresliPrehled();
   } else if (typ === 'nastaveni') {
     if ((data.upd || 0) > (N.updSpolecne || 0)) {
-      N.firma = { ...N.firma, ...data.firma }; N.cenik = data.cenik || N.cenik;
+      N.firma = { ...N.firma, ...data.firma }; N.cenik = data.cenik || N.cenik; N.sklad = data.sklad || N.sklad;
       N.eet = { ...N.eet, ...(data.eet || {}) }; N.updSpolecne = data.upd;
       await kv.set('nastaveni', N); await nactiQr();
       if (aktTab === 'pokladna') kresliPokladnu(); else if (vNastaveni() && !piseSe()) kresliNastaveni();
@@ -901,6 +906,10 @@ async function kresliNastaveni() {
     <button class="tl sede" id="cen-pridat">+ Přidat úkon</button>
   </div></details>
 
+  <details class="karta-n" data-k="sklad" ${otevreneKarty.has('sklad') ? 'open' : ''}><summary><span>Sklad a nákup</span><small>${sklad().filter(p => (p.zasoba || 0) < (p.min || 0)).length ? sklad().filter(p => (p.zasoba || 0) < (p.min || 0)).length + ' pod minimem' : sklad().length + ' položek'}</small></summary><div class="karta-obsah">
+    ${kartaSkladu()}
+  </div></details>
+
   <details class="karta-n" data-k="eet" ${otevreneKarty.has('eet') ? 'open' : ''}><summary><span>Nastavení EET 2.0</span><small>${e.prostredi === 'produkce' ? 'Ostrý provoz' : 'Testovací'} · ${ci ? esc(ci.eic || 'certifikát') : 'chybí certifikát'}</small></summary><div class="karta-obsah">
     <label>Prostředí<select data-e="prostredi">
       <option value="playground" ${e.prostredi !== 'produkce' ? 'selected' : ''}>Testovací (Playground) – nic se neeviduje</option>
@@ -975,7 +984,7 @@ function cenDetailHtml(i) {
   const s = N.cenik[i], cu = casUkonu(s.nazev);
   if (!cu.faze) return `<div class="cen-det">
     <label class="ch"><input type="checkbox" data-cpf="${i}"> Má dobu působení (volné ruce)</label>
-    <label>Délka (min)<input data-cd="${i}" inputmode="numeric" value="${cu.delka}"></label></div>`;
+    <label>Délka (min)<input data-cd="${i}" inputmode="numeric" value="${cu.delka}"></label>${materialHtml(i)}</div>`;
   const f = cu.faze, vejde = N.cenik.filter(c => !casUkonu(c.nazev).faze && casUkonu(c.nazev).delka <= f[1]).map(c => c.nazev.toLowerCase());
   return `<div class="cen-det">
     <label class="ch"><input type="checkbox" data-cpf="${i}" checked> Má dobu působení (volné ruce)</label>
@@ -983,7 +992,7 @@ function cenDetailHtml(i) {
     <label>Působení (min)<input data-cf="${i}:1" inputmode="numeric" value="${f[1]}"></label>
     <label>Dokončení (min)<input data-cf="${i}:2" inputmode="numeric" value="${f[2]}"></label></div>
     <div id="pruh-${i}">${pruhFazi(f)}</div>
-    <p class="info" id="pruh-info-${i}">celkem ${delkaText(soucetFazi(f))}${vejde.length ? ' · během působení se vejde: ' + esc(vejde.join(', ')) : ''}</p></div>`;
+    <p class="info" id="pruh-info-${i}">celkem ${delkaText(soucetFazi(f))}${vejde.length ? ' · během působení se vejde: ' + esc(vejde.join(', ')) : ''}</p>${materialHtml(i)}</div>`;
 }
 
 function navazNastaveni() {
@@ -1017,6 +1026,8 @@ function navazNastaveni() {
     else if (t.dataset.t === 'automaticky') N.tisk.automaticky = t.checked;
     else if (t.dataset.t === 'autoUzaverka') { N.tisk.autoUzaverka = t.checked; if (t.checked) await kv.set('uzaverka-posledni', denPosun(dnes(), -1)); }
     else if (t.dataset.t === 'autoCas') N.tisk.autoCas = t.value || '22:00';
+    else if (t.dataset.t === 'autoNakup') { N.tisk.autoNakup = t.checked; if (t.checked) await kv.set('nakup-posledni', ''); }
+    else if (t.dataset.t === 'nakupCas') N.tisk.nakupCas = t.value || '10:00';
     else if (t.dataset.cpf) {
       const i = +t.dataset.cpf, s = N.cenik[i], cu = casUkonu(s.nazev);
       if (t.checked) { const v = (VYCHOZI_CASY.find(([re]) => re.test(s.nazev)) || [])[1]; s.faze = v && v.faze ? v.faze : [Math.round(cu.delka / 3), Math.round(cu.delka / 3), cu.delka - 2 * Math.round(cu.delka / 3)]; }
@@ -1145,11 +1156,11 @@ function navazNastaveni() {
       await smazTestovaciData();
       const r = await naplnTestovaciData();
       t.disabled = false; t.textContent = 'Naplnit testovacími daty';
-      toast(`Přidáno ${r.zak} zákaznic, ${r.obj} objednávek a ${r.dokl} dokladů`, 'ok'); stav();
+      toast(`Přidáno ${r.zak} zákaznic, ${r.obj} objednávek a ${r.dokl} dokladů`, 'ok'); kresliNastaveni();
     };
     $('#test-smazat').onclick = async () => {
       if (!(await potvrd('Odstranit všechny testovací zákaznice a objednávky? Skutečná data zůstanou.'))) return;
-      const r = await smazTestovaciData(); toast(`Odstraněno ${r.zak} zákaznic, ${r.obj} objednávek a ${r.dokl} dokladů`, 'ok'); stav();
+      const r = await smazTestovaciData(); toast(`Odstraněno ${r.zak} zákaznic, ${r.obj} objednávek a ${r.dokl} dokladů`, 'ok'); kresliNastaveni();
     };
   }
   const pr = $('#pruvodce'); if (pr) pr.onclick = pruvodceOstry;
@@ -1654,9 +1665,273 @@ async function namarkujObjednavku(id) {
   toast(`Namarkováno: ${(o.zakaznice && o.zakaznice.jmeno) || ''}`, 'ok');
 }
 
+// ================= SKLAD A NÁKUP MATERIÁLU =================
+// Položka skladu: { id, nazev, jednotka: 'ml'|'g'|'ks', baleni (množství v 1 balení), zasoba, min }
+// Barvy se vedou jako položky „Barva 7.1“ apod.; spotřeba barvy se počítá z receptury zákaznice.
+const VYCHOZI_SKLAD = [
+  { id: 'sampon', nazev: 'Šampon', jednotka: 'ml', baleni: 1000, zasoba: 0, min: 500 },
+  { id: 'kondic', nazev: 'Kondicionér', jednotka: 'ml', baleni: 1000, zasoba: 0, min: 500 },
+  { id: 'oxi6', nazev: 'Oxidant 6 %', jednotka: 'ml', baleni: 1000, zasoba: 0, min: 300 },
+  { id: 'zesvet', nazev: 'Zesvětlovač (melír)', jednotka: 'g', baleni: 500, zasoba: 0, min: 100 },
+  { id: 'trvala', nazev: 'Sada na trvalou', jednotka: 'ks', baleni: 1, zasoba: 0, min: 1 },
+  { id: 'alobal', nazev: 'Alobal – archy', jednotka: 'ks', baleni: 500, zasoba: 0, min: 100 },
+  { id: 'rukavice', nazev: 'Rukavice (páry)', jednotka: 'ks', baleni: 50, zasoba: 0, min: 10 },
+  { id: 'kura', nazev: 'Regenerační kúra', jednotka: 'ml', baleni: 500, zasoba: 0, min: 100 },
+  { id: 'lak', nazev: 'Lak na vlasy', jednotka: 'ml', baleni: 300, zasoba: 0, min: 100 },
+  { id: 'olej', nazev: 'Olej na vousy', jednotka: 'ml', baleni: 50, zasoba: 0, min: 10 },
+];
+const BARVA_ML = 60;          // obvyklá spotřeba barvy na jedno barvení (ml)
+const BARVA_TUBA = 60;        // obsah jedné tuby barvy (ml)
+// Výchozí spotřeba na 1 úkon podle názvu ('barva' = podle receptury zákaznice)
+const VYCHOZI_MATERIAL = [
+  [/barv|tón|ton/i, [['barva', BARVA_ML], ['oxi6', 90], ['sampon', 10], ['kondic', 10], ['rukavice', 1]]],
+  [/mel[ií]r|balay|odbarv/i, [['zesvet', 30], ['oxi6', 60], ['alobal', 20], ['sampon', 10], ['kondic', 10], ['rukavice', 1]]],
+  [/trval/i, [['trvala', 1], ['sampon', 10], ['kondic', 10], ['rukavice', 1]]],
+  [/d[aá]msk/i, [['sampon', 10], ['kondic', 10]]],
+  [/p[aá]nsk|d[eě]t/i, [['sampon', 8]]],
+  [/fouk|myt/i, [['sampon', 10], ['kondic', 10]]],
+  [/regener|kúr|kur/i, [['kura', 30], ['sampon', 10]]],
+  [/účes|uces|společ|svateb/i, [['lak', 20]]],
+  [/vous|holen/i, [['olej', 2]]],
+];
+const sklad = () => (N.sklad || []);
+const polozkaSkladu = id => sklad().find(x => x.id === id);
+function materialUkonu(nazev) {
+  const c = N.cenik.find(x => x.nazev === nazev) || {};
+  if (Array.isArray(c.material)) return c.material;
+  const v = VYCHOZI_MATERIAL.find(([re]) => re.test(nazev));
+  return v ? v[1].map(([id, mnozstvi]) => ({ id, mnozstvi })) : [];
+}
+const jednotkaText = j => ({ ml: 'ml', g: 'g', ks: 'ks' })[j] || j;
+const mnozText = (n, j) => `${Math.round(n * 10) / 10} ${jednotkaText(j)}`;
+// Odstíny z receptury: „7.1 + 8.0 (1 : 1)“ → ['7.1', '8.0']
+const odstinyReceptury = r => [...new Set((String(r && r.barva || '').match(/\b\d{1,2}[.,]\d{1,2}\b/g) || []).map(x => x.replace(',', '.')))];
+async function posledniReceptura(idZak) {
+  const z = idZak ? await zakaznice.get(idZak) : null;
+  return z && z.receptury && z.receptury.length ? [...z.receptury].sort((a, b) => b.datum.localeCompare(a.datum))[0] : null;
+}
+const polozkaBarvy = odstin => sklad().find(x => new RegExp('(^|\\s)' + odstin.replace('.', '\\.') + '(\\s|$)').test(x.nazev) && /barv/i.test(x.nazev));
+
+// Spotřeba za seznam objednávek: { id → {mnozstvi, proc{úkon: počet}} } + odstíny barev
+async function spotrebaObjednavek(seznam) {
+  const mat = {}, barvy = {};
+  const pridej = (id, mn, ukon) => { const m = mat[id] || (mat[id] = { mnozstvi: 0, proc: {} }); m.mnozstvi += mn; m.proc[ukon] = (m.proc[ukon] || 0) + 1; };
+  for (const o of seznam) {
+    for (const u of o.ukony || []) {
+      for (const { id, mnozstvi } of materialUkonu(u)) {
+        if (id !== 'barva') { pridej(id, mnozstvi, u); continue; }
+        const r = await posledniReceptura(o.zakaznice && o.zakaznice.id);
+        const odst = odstinyReceptury(r);
+        const jm = (o.zakaznice && o.zakaznice.jmeno) || 'bez jména';
+        if (!odst.length) { const b = barvy['?'] || (barvy['?'] = { ml: 0, kdo: [] }); b.ml += mnozstvi; b.kdo.push(jm); continue; }
+        for (const od of odst) { const b = barvy[od] || (barvy[od] = { ml: 0, kdo: [] }); b.ml += mnozstvi / odst.length; if (!b.kdo.includes(jm)) b.kdo.push(jm); }
+      }
+    }
+  }
+  return { mat, barvy };
+}
+
+// Seznam nákupu na příští pracovní týden (po–pá); počítá i se zbytkem tohoto týdne
+async function seznamNakupu(ted = new Date()) {
+  const dnesD = dnes();
+  const posunDoPo = ((8 - ted.getDay()) % 7) || 7;          // nejbližší příští pondělí
+  const po = denPosun(dnesD, posunDoPo), pa = denPosun(po, 4);
+  const vse = (await objednavky.all()).filter(o => o.stav !== 'zruseno');
+  const tyden = vse.filter(o => o.datum >= po && o.datum <= pa);
+  const tedMin = ted.getHours() * 60 + ted.getMinutes();
+  const zbytek = vse.filter(o => o.stav !== 'hotovo' && o.datum < po && (o.datum > dnesD || (o.datum === dnesD && naMin(o.cas) >= tedMin)));
+  const [S1, S2] = [await spotrebaObjednavek(tyden), await spotrebaObjednavek(zbytek)];
+  const koupit = [], dochazi = [], barvy = [];
+  for (const p of sklad()) {
+    if (/barv/i.test(p.nazev) && odstinyReceptury({ barva: p.nazev }).length) continue; // barvy zvlášť
+    const potreba = (S1.mat[p.id] ? S1.mat[p.id].mnozstvi : 0), predtim = (S2.mat[p.id] ? S2.mat[p.id].mnozstvi : 0);
+    const zbyde = (p.zasoba || 0) - predtim - potreba;
+    const proc = S1.mat[p.id] ? Object.entries(S1.mat[p.id].proc).map(([u, n]) => `${n}× ${u.toLowerCase()}`).join(', ') : '';
+    const radek = { p, potreba, zbyde, proc };
+    if (zbyde < (p.min || 0)) koupit.push({ ...radek, baleni: Math.max(1, Math.ceil(((p.min || 0) - zbyde) / (p.baleni || 1))) });
+    else if (potreba > 0 && zbyde < (p.min || 0) + potreba * 0.5) dochazi.push(radek);
+  }
+  const vsechnyOdstiny = new Set([...Object.keys(S1.barvy), ...Object.keys(S2.barvy)]);
+  for (const od of vsechnyOdstiny) {
+    const ml = (S1.barvy[od] ? S1.barvy[od].ml : 0), mlPred = (S2.barvy[od] ? S2.barvy[od].ml : 0);
+    if (!ml) continue;
+    const pol = od === '?' ? null : polozkaBarvy(od);
+    const zasobaMl = pol ? (pol.zasoba || 0) : 0;
+    const chybi = ml + mlPred - zasobaMl + (pol ? (pol.min || 0) : 0);
+    barvy.push({ odstin: od, ml, pol, kdo: S1.barvy[od].kdo, tub: chybi > 0 ? Math.ceil(chybi / (pol ? pol.baleni || BARVA_TUBA : BARVA_TUBA)) : 0 });
+  }
+  barvy.sort((a, b) => (a.odstin === '?') - (b.odstin === '?') || a.odstin.localeCompare(b.odstin, 'cs', { numeric: true }));
+  return { po, pa, objednavek: tyden.length, koupit, dochazi, barvy };
+}
+
+// Odečtení / vrácení materiálu ze skladu po zaplacení (storno vrací)
+async function odectiMaterial(d) {
+  if (d.test || !sklad().length) return;
+  const znam = d.celkem < 0 ? -1 : 1;
+  let zmena = false;
+  for (const pol of d.polozky || []) {
+    for (const { id, mnozstvi } of materialUkonu(pol.nazev)) {
+      const kolik = mnozstvi * (pol.mnozstvi || 1) * znam;
+      if (id === 'barva') {
+        const odst = odstinyReceptury(await posledniReceptura(d.zakaznice && d.zakaznice.id));
+        for (const od of odst) { const p = polozkaBarvy(od); if (p) { p.zasoba = Math.max(0, (p.zasoba || 0) - kolik / odst.length); zmena = true; } }
+        continue;
+      }
+      const p = polozkaSkladu(id); if (p) { p.zasoba = Math.max(0, (p.zasoba || 0) - kolik); zmena = true; }
+    }
+  }
+  if (zmena) await ulozNastaveni();
+}
+
+const datumKratce = den => { const d = denDatum(den); return `${d.getDate()}. ${d.getMonth() + 1}.`; };
+function radkyNakupu(n) {
+  const R = [], t = (text, o = {}) => R.push({ typ: 'text', text, ...o }), lr = (l, r, o = {}) => R.push({ typ: 'lr', l, r, ...o });
+  t('NÁKUP MATERIÁLU', { align: 'center', bold: true, size: 26 });
+  t(`na týden ${datumKratce(n.po)}–${datumKratce(n.pa)}${denDatum(n.pa).getFullYear()}`, { align: 'center' });
+  t(`${n.objednavek} objednávek`, { align: 'center', size: 20 });
+  R.push({ typ: 'cara' });
+  if (n.koupit.length) { t('KOUPIT', { bold: true }); for (const k of n.koupit) lr('[ ] ' + k.p.nazev, `${k.baleni}× ${mnozText(k.p.baleni, k.p.jednotka)}`); R.push({ typ: 'cara' }); }
+  const b = n.barvy.filter(x => x.tub > 0);
+  if (b.length) {
+    t('BARVY PODLE RECEPTUR', { bold: true });
+    for (const x of b) { lr('[ ] ' + (x.odstin === '?' ? 'odstín neurčen' : 'Barva ' + x.odstin), `${x.tub} tub`); t('    ' + x.kdo.join(', '), { size: 18 }); }
+    R.push({ typ: 'cara' });
+  }
+  if (n.dochazi.length) { t('DOCHÁZÍ (zatím vystačí)', { bold: true }); for (const k of n.dochazi) lr(k.p.nazev, 'zbyde ' + mnozText(Math.max(0, k.zbyde), k.p.jednotka)); R.push({ typ: 'cara' }); }
+  if (!n.koupit.length && !b.length) t('Vše je na skladě.', { align: 'center' });
+  t('Vytištěno ' + new Date().toLocaleString('cs-CZ'), { align: 'center', size: 18 });
+  R.push({ typ: 'mezera', h: 40 });
+  return R;
+}
+function textNakupu(n) {
+  const r = [`Nákup materiálu na týden ${datumKratce(n.po)}–${datumKratce(n.pa)}`];
+  if (n.koupit.length) { r.push('', 'KOUPIT:'); n.koupit.forEach(k => r.push(`- ${k.p.nazev}: ${k.baleni}× ${mnozText(k.p.baleni, k.p.jednotka)}`)); }
+  const b = n.barvy.filter(x => x.tub > 0);
+  if (b.length) { r.push('', 'BARVY:'); b.forEach(x => r.push(`- ${x.odstin === '?' ? 'odstín neurčen' : 'Barva ' + x.odstin}: ${x.tub} tub`)); }
+  return r.join('\n');
+}
+
+async function oknoNakupu(automaticky = false) {
+  const n = await seznamNakupu();
+  const b = n.barvy;
+  const radek = (cls, klic, nazev, vpravo, pod) => `<label class="nak-r ${cls}"><input type="checkbox" data-nk="${klic}">
+    <span class="nak-t"><b>${esc(nazev)}</b>${pod ? `<small>${esc(pod)}</small>` : ''}</span><span class="nak-v">${vpravo}</span></label>`;
+  const m = modal(`<h3>Nákup na příští týden</h3>
+    <p class="info">${DNY_CELE[1]} ${datumKratce(n.po)} – ${DNY_CELE[5].toLowerCase()} ${datumKratce(n.pa)} · ${n.objednavek} objednávek${automaticky ? ' · připraveno automaticky' : ''}</p>
+    ${n.koupit.length ? `<div class="nak-sekce">Koupit</div>${n.koupit.map((k, i) => radek('koupit', 'k' + i, k.p.nazev, `${k.baleni}× ${mnozText(k.p.baleni, k.p.jednotka)}`,
+      `na skladě ${mnozText(k.p.zasoba || 0, k.p.jednotka)}${k.proc ? ' · ' + k.proc : ''}`)).join('')}` : ''}
+    ${b.length ? `<div class="nak-sekce">Barvy podle receptur</div>${b.map((x, i) => radek(x.tub ? 'koupit' : 'ok', 'b' + i, x.odstin === '?' ? 'Barva – odstín neurčen' : 'Barva ' + x.odstin,
+      x.tub ? `${x.tub} ${x.tub === 1 ? 'tuba' : x.tub < 5 ? 'tuby' : 'tub'}` : '✓ máte', `${x.kdo.join(', ')}${x.odstin === '?' ? ' – bez receptury' : x.pol ? '' : ' – není ve skladu'}`)).join('')}` : ''}
+    ${n.dochazi.length ? `<div class="nak-sekce">Dochází – zatím vystačí</div>${n.dochazi.map(k => `<div class="nak-r dochazi"><span class="nak-t"><b>${esc(k.p.nazev)}</b><small>${esc(k.proc)}</small></span><span class="nak-v">zbyde ${mnozText(Math.max(0, k.zbyde), k.p.jednotka)}</span></div>`).join('')}` : ''}
+    ${!n.koupit.length && !b.some(x => x.tub) ? '<p class="prazdne">Vše potřebné je na skladě ✓</p>' : ''}
+    <p class="info">Zaškrtnuté položky se po „Nakoupeno“ přičtou do skladu.</p>
+    <div class="radek-tl"><button class="tl sede" data-z>Zavřít</button><button class="tl sede" data-sdil>Sdílet</button><button class="tl sede" data-tisk>Vytisknout</button><button class="tl" data-ok>Nakoupeno</button></div>`, { tridy: 'siroky' });
+  $('[data-z]', m.el).onclick = m.zavri;
+  $('[data-tisk]', m.el).onclick = () => tiskniRadky(radkyNakupu(n));
+  $('[data-sdil]', m.el).onclick = async () => {
+    const text = textNakupu(n);
+    try { if (navigator.share) await navigator.share({ title: 'Nákup materiálu', text }); else { await navigator.clipboard.writeText(text); toast('Seznam zkopírován', 'ok'); } } catch (e) { /* zrušeno */ }
+  };
+  $('[data-ok]', m.el).onclick = async () => {
+    let n2 = 0;
+    m.el.querySelectorAll('[data-nk]:checked').forEach(ch => {
+      const k = ch.dataset.nk, i = +k.slice(1);
+      if (k[0] === 'k') { const x = n.koupit[i]; x.p.zasoba = (x.p.zasoba || 0) + x.baleni * (x.p.baleni || 1); n2++; }
+      else { const x = n.barvy[i]; if (x.pol && x.tub) { x.pol.zasoba = (x.pol.zasoba || 0) + x.tub * (x.pol.baleni || BARVA_TUBA); n2++; } }
+    });
+    if (n2) { await ulozNastaveni(); toast(`Do skladu přidáno ${n2} položek`, 'ok'); }
+    m.zavri(); if (vNastaveni()) kresliNastaveni();
+  };
+}
+
+// Každý čtvrtek v 10:00 (nebo při dalším otevření do neděle) ukázat a vytisknout seznam nákupu
+let nakupBezi = false;
+async function autoNakup() {
+  if (nakupBezi || N.tisk.autoNakup === false || !sklad().length) return;
+  const ted = new Date(), den = ted.getDay(), min = ted.getHours() * 60 + ted.getMinutes();
+  const poCtvrtku = (den === 4 && min >= naMin(N.tisk.nakupCas || '10:00')) || den === 5 || den === 6 || den === 0;
+  if (!poCtvrtku) return;
+  const klic = denPosun(dnes(), ((8 - den) % 7) || 7); // pondělí, pro které je seznam
+  if ((await kv.get('nakup-posledni')) === klic) return;
+  if ($('.modal-bg')) return; // nerušit rozdělanou práci, zkusí se za minutu
+  nakupBezi = true;
+  try {
+    await kv.set('nakup-posledni', klic);
+    const n = await seznamNakupu();
+    const vytisteno = await tiskniPotichu(radkyNakupu(n)).catch(() => false);
+    await oknoNakupu(true);
+    if (vytisteno) toast('Seznam nákupu vytištěn', 'ok');
+  } finally { nakupBezi = false; }
+}
+
+// Karta Sklad v nastavení
+function kartaSkladu() {
+  const S = sklad();
+  return `<p class="info">Zásoba se po zaplacení sama odečítá podle spotřeby úkonů (nastavíte v Úkonech a cenách). Barvy veďte jako „Barva 7.1“ – spotřeba se počítá z receptur zákaznic.</p>
+    ${S.length ? `<div class="sk-hlava"><span>Materiál</span><span>Zásoba</span><span>Min.</span><span></span></div>` : ''}
+    <div id="sklad-ed">${S.map((p, i) => `<div class="sk-r">
+      <div class="sk-n"><input data-sn="${i}" value="${esc(p.nazev)}" aria-label="Název"><small>balení <input data-sb="${i}" inputmode="decimal" value="${p.baleni}" aria-label="Balení"> ${esc(jednotkaText(p.jednotka))}
+        <select data-sj="${i}" aria-label="Jednotka">${['ml', 'g', 'ks'].map(j => `<option ${p.jednotka === j ? 'selected' : ''}>${j}</option>`).join('')}</select></small></div>
+      <input data-sz="${i}" inputmode="decimal" value="${Math.round((p.zasoba || 0) * 10) / 10}" aria-label="Zásoba" class="${(p.zasoba || 0) < (p.min || 0) ? 'malo' : ''}">
+      <input data-sm="${i}" inputmode="decimal" value="${p.min || 0}" aria-label="Minimum">
+      <span class="sk-tl"><button class="tl-mini" data-splus="${i}" title="+1 balení">+1</button><button class="tl-mini cervene" data-sdel="${i}" aria-label="Smazat">✕</button></span></div>`).join('')}</div>
+    <div class="radek-tl vlevo"><button class="tl sede" id="sk-pridat">+ Přidat materiál</button>${S.length ? '' : '<button class="tl sede" id="sk-vychozi">Načíst základní seznam</button>'}</div>
+    <label class="ch"><input type="checkbox" data-t="autoNakup" ${N.tisk.autoNakup !== false ? 'checked' : ''}> Každý čtvrtek připravit a vytisknout seznam nákupu na příští týden</label>
+    <label>Čas<input type="time" data-t="nakupCas" value="${esc(N.tisk.nakupCas || '10:00')}"></label>
+    <div class="radek-tl vlevo"><button class="tl" id="sk-nakup">Nákup na příští týden</button></div>`;
+}
+function navazSklad(root) {
+  const S = () => (N.sklad = N.sklad || []);
+  root.addEventListener('input', e => {
+    const t = e.target, d = t.dataset;
+    if (d.sn) S()[+d.sn].nazev = t.value;
+    else if (d.sb) { const c = cislo(t.value); if (c > 0) S()[+d.sb].baleni = c; }
+    else if (d.sz) { const c = cislo(t.value); if (c >= 0) S()[+d.sz].zasoba = c; }
+    else if (d.sm) { const c = cislo(t.value); if (c >= 0) S()[+d.sm].min = c; }
+  });
+  root.addEventListener('change', async e => {
+    const t = e.target, d = t.dataset;
+    if (d.sj) { S()[+d.sj].jednotka = t.value; await ulozNastaveni(); return kresliNastaveni(); }
+    if (d.sn || d.sb || d.sz || d.sm) await ulozNastaveni();
+  });
+  root.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.splus) { const p = S()[+b.dataset.splus]; p.zasoba = (p.zasoba || 0) + (p.baleni || 1); await ulozNastaveni(); toast(`${p.nazev}: +1 balení`, 'ok'); return kresliNastaveni(); }
+    if (b.dataset.sdel) { const p = S()[+b.dataset.sdel]; if (await potvrd(`Smazat ze skladu „${p.nazev}“?`)) { S().splice(+b.dataset.sdel, 1); await ulozNastaveni(); kresliNastaveni(); } return; }
+    if (b.id === 'sk-pridat') { S().push({ id: noveIdTest(), nazev: 'Nový materiál', jednotka: 'ks', baleni: 1, zasoba: 0, min: 0 }); await ulozNastaveni(); return kresliNastaveni(); }
+    if (b.id === 'sk-vychozi') { N.sklad = VYCHOZI_SKLAD.map(x => ({ ...x })); await ulozNastaveni(); return kresliNastaveni(); }
+    if (b.id === 'sk-nakup') return oknoNakupu();
+  });
+}
+
+// Materiál na 1 úkon – v detailu úkonu v ceníku
+function materialHtml(i) {
+  const mat = materialUkonu(N.cenik[i].nazev);
+  const moznosti = [{ id: 'barva', nazev: 'Barva podle receptury' }, ...sklad()];
+  return `<div class="mat"><b>Materiál na 1 úkon</b>
+    ${mat.map((x, k) => `<div class="mat-r"><select data-mi="${i}:${k}">${moznosti.map(p => `<option value="${esc(p.id)}" ${p.id === x.id ? 'selected' : ''}>${esc(p.nazev)}</option>`).join('')}</select>
+      <input data-mq="${i}:${k}" inputmode="decimal" value="${x.mnozstvi}" aria-label="Množství"><span>${x.id === 'barva' ? 'ml' : esc(jednotkaText((polozkaSkladu(x.id) || {}).jednotka || ''))}</span>
+      <button class="tl-mini cervene" data-mx="${i}:${k}" aria-label="Odebrat">✕</button></div>`).join('') || '<p class="info">Bez materiálu.</p>'}
+    <button class="tl-text" data-mplus="${i}">+ přidat materiál</button></div>`;
+}
+function navazMaterial(root) {
+  const mat = i => { const c = N.cenik[i]; if (!Array.isArray(c.material)) c.material = materialUkonu(c.nazev).map(x => ({ ...x })); return c.material; };
+  root.addEventListener('change', async e => {
+    const t = e.target, d = t.dataset;
+    if (d.mi) { const [i, k] = d.mi.split(':').map(Number); mat(i)[k].id = t.value; await ulozNastaveni(); return kresliNastaveni(); }
+    if (d.mq) { const [i, k] = d.mq.split(':').map(Number); const c = cislo(t.value); if (c >= 0) { mat(i)[k].mnozstvi = c; await ulozNastaveni(); } }
+  });
+  root.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.mx) { const [i, k] = b.dataset.mx.split(':').map(Number); mat(i).splice(k, 1); await ulozNastaveni(); return kresliNastaveni(); }
+    if (b.dataset.mplus) { const i = +b.dataset.mplus; mat(i).push({ id: (sklad()[0] || { id: 'barva' }).id, mnozstvi: 1 }); await ulozNastaveni(); return kresliNastaveni(); }
+  });
+}
+
 // ================= TESTOVACÍ DATA =================
 async function smazTestovaciData() {
   let zak = 0, obj = 0;
+  if ((N.sklad || []).some(x => x.test)) { N.sklad = N.sklad.filter(x => !x.test); await ulozNastaveni(); }
   const tDokl = (await doklady.all()).filter(d => d.test);
   if (tDokl.length) {
     await smazDoklady(tDokl.map(d => d.klic));
@@ -1748,6 +2023,12 @@ async function naplnTestovaciData() {
     await objednavky.put({ ...o, dokladKlic: d.klic, zaplaceno: celkem });
     dokl++;
   }
+  // ukázkový sklad: zásoby a barvy podle receptur
+  N.sklad = VYCHOZI_SKLAD.map(x => ({ ...x, zasoba: Math.round(x.baleni * vyber([0.1, 0.3, 0.6, 1, 1.5, 2])) }));
+  const odstiny = new Set();
+  for (const z of zakaznicky) for (const r of z.receptury || []) odstinyReceptury(r).forEach(o => odstiny.add(o));
+  for (const o of [...odstiny].sort()) N.sklad.push({ id: 'barva-' + o, nazev: 'Barva ' + o, jednotka: 'ml', baleni: BARVA_TUBA, zasoba: BARVA_TUBA * vyber([0, 0, 1, 2]), min: 0, test: true });
+  await ulozNastaveni();
   // ať noční automatická uzávěrka netiskne zpětně testovací dny
   const vcera = denPosun(dnes(), -1);
   if (((await kv.get('uzaverka-posledni')) || '') < vcera) await kv.set('uzaverka-posledni', vcera);
@@ -1874,7 +2155,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.24.2';
+const VERZE = '1.25.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
@@ -1909,6 +2190,8 @@ async function start() {
   window.addEventListener('online', zpracujFrontu);
   setInterval(zpracujFrontu, 60000);
   setInterval(autoUzaverka, 60000);
+  navazSklad($('#v-nastaveni')); navazMaterial($('#v-nastaveni'));
+  setInterval(autoNakup, 60000); setTimeout(autoNakup, 9000);
   setInterval(() => { if (aktTab === 'pokladna' && !$('.modal-bg') && document.visibilityState === 'visible') kresliPokladnu(); }, 60000);
   setTimeout(autoUzaverka, 5000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(autoUzaverka, 1500); });
