@@ -61,7 +61,8 @@ export function radkyUctenky(d, f, obr = {}) {
     const { maly, velky, jmeno } = rozdelNazev(f.nazev || 'Kadeřnictví');
     R.push({ typ: 'hlavicka', img: logoImg, maly, velky: jmeno });
     R.push({ typ: 'mezera', h: 6 });
-    if (jmeno !== velky) t(velky, { align: 'center' });
+    const cele = (f.jmeno || '').trim() || (jmeno !== velky ? velky : '');
+    if (cele) t(cele, { align: 'center' });
   } else t(f.nazev || 'Kadeřnictví', { align: 'center', size: 30, bold: true });
   (f.adresa || '').split('\n').filter(Boolean).forEach(r => t(r, { align: 'center' }));
   if (f.ico) t('IČO: ' + f.ico, { align: 'center' });

@@ -722,7 +722,8 @@ async function radkyUzaverky(den) {
   if (logo && N.firma.logoNaUctence !== false) {
     const { maly, velky, jmeno } = rozdelNazev(N.firma.nazev || 'Kadeřnictví');
     R.push({ typ: 'hlavicka', img: logo, maly, velky: jmeno }); R.push({ typ: 'mezera', h: 8 });
-    if (jmeno !== velky) t(velky, { align: 'center' });
+    const cele = (N.firma.jmeno || '').trim() || (jmeno !== velky ? velky : '');
+    if (cele) t(cele, { align: 'center' });
   } else t(N.firma.nazev, { align: 'center', size: 28, bold: true });
   t('DENNÍ UZÁVĚRKA', { align: 'center', bold: true });
   t(new Date(den).toLocaleDateString('cs-CZ'), { align: 'center' });
@@ -870,6 +871,7 @@ async function kresliNastaveni() {
   ${kartaCloud()}
   <details class="karta-n" data-k="osvc" ${otevreneKarty.has('osvc') ? 'open' : ''}><summary><span>Údaje OSVČ</span><small>${esc(f.nazev || '–')}</small></summary><div class="karta-obsah">
     <label>Název<input data-f="nazev" value="${esc(f.nazev)}"></label>
+    <label>Celé jméno (tiskne se na účtenku nad adresou)<input data-f="jmeno" placeholder="např. Radka Grénarová" value="${esc(f.jmeno)}"></label>
     <label>Sídlo firmy (více řádků)<textarea data-f="adresa" rows="2">${esc(f.adresa)}</textarea></label>
     <div class="dva"><label>IČO<input data-f="ico" inputmode="numeric" value="${esc(f.ico)}"></label>
     <label>Telefon<input data-f="telefon" value="${esc(f.telefon)}"></label></div>
@@ -1872,7 +1874,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.24.1';
+const VERZE = '1.24.2';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
