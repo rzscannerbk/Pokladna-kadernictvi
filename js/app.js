@@ -1867,38 +1867,52 @@ async function autoNakup() {
 // Karta Sklad v nastavení
 function kartaSkladu() {
   const S = sklad();
-  return `<p class="info">Zásoba se po zaplacení sama odečítá podle spotřeby úkonů (nastavíte v Úkonech a cenách). Barvy veďte jako „Barva 7.1“ – spotřeba se počítá z receptur zákaznic.</p>
-    ${S.length ? `<div class="sk-hlava"><span>Materiál</span><span>Zásoba</span><span>Min.</span><span></span></div>` : ''}
-    <div id="sklad-ed">${S.map((p, i) => `<div class="sk-r">
-      <div class="sk-n"><input data-sn="${i}" value="${esc(p.nazev)}" aria-label="Název"><small>balení <input data-sb="${i}" inputmode="decimal" value="${p.baleni}" aria-label="Balení"> ${esc(jednotkaText(p.jednotka))}
-        <select data-sj="${i}" aria-label="Jednotka">${['ml', 'g', 'ks'].map(j => `<option ${p.jednotka === j ? 'selected' : ''}>${j}</option>`).join('')}</select></small></div>
-      <input data-sz="${i}" inputmode="decimal" value="${Math.round((p.zasoba || 0) * 10) / 10}" aria-label="Zásoba" class="${(p.zasoba || 0) < (p.min || 0) ? 'malo' : ''}">
-      <input data-sm="${i}" inputmode="decimal" value="${p.min || 0}" aria-label="Minimum">
-      <span class="sk-tl"><button class="tl-mini" data-splus="${i}" title="+1 balení">+1</button><button class="tl-mini cervene" data-sdel="${i}" aria-label="Smazat">✕</button></span></div>`).join('')}</div>
+  return `<p class="info">Zásoba se po zaplacení sama odečítá podle spotřeby úkonů (nastavíte v Úkonech a cenách). Barvy veďte jako „Barva 7.1“ – spotřeba se počítá z receptur zákaznic. Klepnutím na materiál ho upravíte.</p>
+    <div id="sklad-ed">${S.map((p, i) => {
+      const z = p.zasoba || 0, mn = p.min || 0, malo = z < mn;
+      const pct = Math.min(100, Math.round(z / Math.max(mn * 2, p.baleni || 1, 1) * 100));
+      return `<div class="sk-r ${malo ? 'malo' : ''}">
+        <button class="sk-info" data-sedit="${i}">
+          <b>${esc(p.nazev)}</b>
+          <small>na skladě <em>${mnozText(z, p.jednotka)}</em> · min. ${mnozText(mn, p.jednotka)} · balení ${mnozText(p.baleni || 1, p.jednotka)}</small>
+          <span class="sk-pruh"><i style="width:${pct}%"></i>${mn ? `<u style="left:${Math.min(100, Math.round(mn / Math.max(mn * 2, p.baleni || 1, 1) * 100))}%"></u>` : ''}</span>
+        </button>
+        <button class="sk-plus" data-splus="${i}" aria-label="Přidat 1 balení">+1</button></div>`;
+    }).join('') || '<p class="prazdne">Sklad je prázdný.</p>'}</div>
     <div class="radek-tl vlevo"><button class="tl sede" id="sk-pridat">+ Přidat materiál</button>${S.length ? '' : '<button class="tl sede" id="sk-vychozi">Načíst základní seznam</button>'}</div>
     <label class="ch"><input type="checkbox" data-t="autoNakup" ${N.tisk.autoNakup !== false ? 'checked' : ''}> Každý čtvrtek připravit a vytisknout seznam nákupu na příští týden</label>
     <label>Čas<input type="time" data-t="nakupCas" value="${esc(N.tisk.nakupCas || '10:00')}"></label>
     <div class="radek-tl vlevo"><button class="tl" id="sk-nakup">Nákup na příští týden</button></div>`;
 }
+// Úprava jedné položky skladu (i = index, nebo null pro novou)
+function upravMaterial(i) {
+  const nova = i == null, p = nova ? { id: noveIdTest(), nazev: '', jednotka: 'ks', baleni: 1, zasoba: 0, min: 0 } : { ...sklad()[i] };
+  const m = modal(`<h3>${nova ? 'Nový materiál' : 'Upravit materiál'}</h3>
+    <label>Název<input id="m-naz" value="${esc(p.nazev)}" placeholder="např. Barva 7.1 nebo Šampon"></label>
+    <div class="dva-vzdy"><label>Jednotka<select id="m-j">${['ml', 'g', 'ks'].map(j => `<option ${p.jednotka === j ? 'selected' : ''}>${j}</option>`).join('')}</select></label>
+    <label>Velikost balení<input id="m-b" inputmode="decimal" value="${p.baleni}"></label></div>
+    <div class="dva-vzdy"><label>Na skladě<input id="m-z" inputmode="decimal" value="${Math.round((p.zasoba || 0) * 10) / 10}"></label>
+    <label>Minimální zásoba<input id="m-min" inputmode="decimal" value="${p.min || 0}"></label></div>
+    <p class="info">Množství zadávejte v jednotkách (ml, g nebo kusy). Pod minimum se materiál objeví v nákupu.</p>
+    <div class="radek-tl">${nova ? '' : '<button class="tl cervene" data-smaz>Smazat</button>'}<button class="tl sede" data-n>Zrušit</button><button class="tl" data-ok>Uložit</button></div>`);
+  $('[data-n]', m.el).onclick = m.zavri;
+  const sm = $('[data-smaz]', m.el);
+  if (sm) sm.onclick = async () => { if (await potvrd(`Smazat ze skladu „${p.nazev}“?`)) { N.sklad.splice(i, 1); await ulozNastaveni(); m.zavri(); kresliNastaveni(); } };
+  $('[data-ok]', m.el).onclick = async () => {
+    const naz = $('#m-naz', m.el).value.trim(); if (!naz) return toast('Vyplňte název', 'chyba');
+    const x = { ...p, nazev: naz, jednotka: $('#m-j', m.el).value, baleni: cislo($('#m-b', m.el).value) || 1,
+      zasoba: Math.max(0, cislo($('#m-z', m.el).value) || 0), min: Math.max(0, cislo($('#m-min', m.el).value) || 0) };
+    N.sklad = N.sklad || [];
+    if (nova) N.sklad.push(x); else N.sklad[i] = x;
+    await ulozNastaveni(); m.zavri(); kresliNastaveni();
+  };
+}
 function navazSklad(root) {
-  const S = () => (N.sklad = N.sklad || []);
-  root.addEventListener('input', e => {
-    const t = e.target, d = t.dataset;
-    if (d.sn) S()[+d.sn].nazev = t.value;
-    else if (d.sb) { const c = cislo(t.value); if (c > 0) S()[+d.sb].baleni = c; }
-    else if (d.sz) { const c = cislo(t.value); if (c >= 0) S()[+d.sz].zasoba = c; }
-    else if (d.sm) { const c = cislo(t.value); if (c >= 0) S()[+d.sm].min = c; }
-  });
-  root.addEventListener('change', async e => {
-    const t = e.target, d = t.dataset;
-    if (d.sj) { S()[+d.sj].jednotka = t.value; await ulozNastaveni(); return kresliNastaveni(); }
-    if (d.sn || d.sb || d.sz || d.sm) await ulozNastaveni();
-  });
   root.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.splus) { const p = S()[+b.dataset.splus]; p.zasoba = (p.zasoba || 0) + (p.baleni || 1); await ulozNastaveni(); toast(`${p.nazev}: +1 balení`, 'ok'); return kresliNastaveni(); }
-    if (b.dataset.sdel) { const p = S()[+b.dataset.sdel]; if (await potvrd(`Smazat ze skladu „${p.nazev}“?`)) { S().splice(+b.dataset.sdel, 1); await ulozNastaveni(); kresliNastaveni(); } return; }
-    if (b.id === 'sk-pridat') { S().push({ id: noveIdTest(), nazev: 'Nový materiál', jednotka: 'ks', baleni: 1, zasoba: 0, min: 0 }); await ulozNastaveni(); return kresliNastaveni(); }
+    if (b.dataset.sedit) return upravMaterial(+b.dataset.sedit);
+    if (b.dataset.splus) { const p = N.sklad[+b.dataset.splus]; p.zasoba = (p.zasoba || 0) + (p.baleni || 1); await ulozNastaveni(); toast(`${p.nazev}: +1 balení`, 'ok'); return kresliNastaveni(); }
+    if (b.id === 'sk-pridat') return upravMaterial(null);
     if (b.id === 'sk-vychozi') { N.sklad = VYCHOZI_SKLAD.map(x => ({ ...x })); await ulozNastaveni(); return kresliNastaveni(); }
     if (b.id === 'sk-nakup') return oknoNakupu();
   });
@@ -2155,7 +2169,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.25.0';
+const VERZE = '1.25.1';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();

@@ -328,13 +328,15 @@ nav{position:relative;align-items:flex-end}
 .pruh-faze i{display:block;background:var(--akc)}.pruh-faze i.ceka{background:repeating-linear-gradient(135deg,#f6f0ff 0 5px,#d9c7f7 5px 10px)}
 
 /* Sklad a nákup */
-.sk-hlava,.sk-r{display:grid;grid-template-columns:minmax(0,1fr) 62px 54px 66px;gap:5px;align-items:center}
-.sk-hlava{font-size:12px;color:var(--sede);margin-bottom:4px}.sk-r{padding:6px 0;border-bottom:1px solid var(--cara)}
-.sk-n input[data-sn]{width:100%;box-sizing:border-box;font-weight:600}
-.sk-n small{display:flex;align-items:center;gap:4px;color:var(--sede);font-size:12px;margin-top:4px}
-.sk-n small input{width:62px;padding:4px 6px;font-size:13px}.sk-n small select{padding:3px 4px;font-size:13px;width:auto}
-.sk-r>input{width:100%;box-sizing:border-box;text-align:right}.sk-r>input.malo{border-color:#c2185b;color:#a3245a;font-weight:700;background:#fde4ee}
-.sk-tl{display:flex;gap:3px}.sk-tl .tl-mini{width:auto;min-width:30px;padding:0 5px;font-size:13px}
+.sk-r{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--cara)}
+.sk-info{flex:1;min-width:0;border:0;background:none;padding:0;font:inherit;text-align:left;color:var(--txt)}
+.sk-info b{display:block;font-size:15px}.sk-info small{display:block;font-size:12px;color:var(--sede);margin-top:2px}.sk-info em{font-style:normal;font-weight:700;color:var(--txt)}
+.sk-r.malo .sk-info em{color:#c2185b}
+.sk-pruh{position:relative;display:block;height:6px;border-radius:3px;background:#ece6f2;margin-top:6px;overflow:visible}
+.sk-pruh i{display:block;height:100%;border-radius:3px;background:#2e9b5f}.sk-r.malo .sk-pruh i{background:#c2185b}
+.sk-pruh u{position:absolute;top:-2px;width:2px;height:10px;background:#6b6375;border-radius:1px}
+.sk-plus{flex:none;border:0;border-radius:12px;background:#efe6ff;color:var(--akc2);font:inherit;font-weight:700;font-size:15px;width:52px;height:44px}
+.sk-plus:active{transform:scale(.94)}
 #v-nastaveni label.ch{display:flex;flex-direction:row;align-items:center;gap:10px;margin-top:10px}
 #v-nastaveni label.ch input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--akc)}
 .mat{margin-top:12px;padding-top:10px;border-top:1px dashed #d9cfe6}.mat>b{display:block;font-size:13px;margin-bottom:6px}
