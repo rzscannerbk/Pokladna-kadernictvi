@@ -193,7 +193,9 @@ async function naRade() {
   const dnesni = (await objednavky.all()).filter(o => o.datum === dnes() && o.stav !== 'zruseno');
   const ted = new Date(), m = ted.getHours() * 60 + ted.getMinutes();
   const cekajici = dnesni.filter(o => o.stav !== 'hotovo' && naMin(o.cas) + (o.delka || 60) > m).sort((a, b) => naMin(a.cas) - naMin(b.cas));
-  return { o: cekajici[0] || null, hotovo: dnesni.filter(o => o.stav === 'hotovo').length, celkem: dnesni.length, ted: cekajici[0] ? naMin(cekajici[0].cas) <= m : false };
+  const prvni = cekajici[0] || null;
+  const soubezne = prvni ? cekajici.slice(1).find(o => naMin(o.cas) <= Math.max(m, naMin(prvni.cas)) + 60 && segmentyObj(prvni).some(sg => sg.typ === 'ceka' && naMin(o.cas) >= sg.od && naMin(o.cas) < sg.do)) : null;
+  return { o: prvni, soubezne, hotovo: dnesni.filter(o => o.stav === 'hotovo').length, celkem: dnesni.length, ted: prvni ? naMin(prvni.cas) <= m : false };
 }
 
 async function kresliPokladnu() {
@@ -203,7 +205,8 @@ async function kresliPokladnu() {
   $('#sluzby').innerHTML = `
     ${o ? `<div class="na-rade">
       <span class="av">${esc(inicialy(jm))}</span>
-      <div class="nr-t"><small>${rada.ted ? 'Teď na řadě' : 'Další na řadě'} · ${esc(o.cas)}</small><b>${esc(jm)}</b><span>${esc((o.ukony || []).join(' + ') || 'bez úkonu')}</span></div>
+      <div class="nr-t"><small>${rada.ted ? 'Teď na řadě' : 'Další na řadě'} · ${esc(o.cas)}</small><b>${esc(jm)}</b><span>${esc((o.ukony || []).join(' + ') || 'bez úkonu')}</span>
+        ${rada.soubezne ? `<span class="nr-soub">+ během působení ${esc(rada.soubezne.cas)}: ${esc((rada.soubezne.zakaznice && rada.soubezne.zakaznice.jmeno) || '')}</span>` : ''}</div>
       <button class="nr-tl" data-markuj="${o.id}">Namarkovat</button></div>` : ''}
     <div class="uk-hlava"><b>Nejčastější</b>${rada.celkem ? `<small>dnes ${rada.hotovo} / ${rada.celkem} hotovo</small>` : ''}</div>
     <div class="uk-top">${top.map(i => { const x = N.cenik[i]; return `<button class="uk-velky" data-i="${i}">${ikonaUkonu(x.nazev)}<span>${esc(x.nazev)}</span><b>${cena(x.cena)}</b></button>`; }).join('')}</div>
@@ -886,9 +889,12 @@ async function kresliNastaveni() {
   </div></details>
 
   <details class="karta-n" data-k="ukony" ${otevreneKarty.has('ukony') ? 'open' : ''}><summary><span>Úkony a ceny</span><small>${N.cenik.length} úkonů</small></summary><div class="karta-obsah">
-    <div id="cenik-ed">${N.cenik.map((s, i) => `<div class="cen-r">
-      <input data-cn="${i}" value="${esc(s.nazev)}"><input data-cc="${i}" inputmode="decimal" value="${s.cena}">
-      <button class="tl-mini" data-up="${i}">↑</button><button class="tl-mini cervene" data-del="${i}">✕</button></div>`).join('')}</div>
+    <p class="info">Klepnutím na čas u úkonu nastavíte délku. U barvení, melíru apod. zapněte dobu působení – během ní se dá vzít krátký úkon.</p>
+    <div id="cenik-ed">${N.cenik.map((s, i) => { const cu = casUkonu(s.nazev); return `<div class="cen-r">
+      <input data-cn="${i}" value="${esc(s.nazev)}" aria-label="Název"><input data-cc="${i}" inputmode="decimal" value="${s.cena}" aria-label="Cena">
+      <button class="tl-mini cas ${cenDetail.has(i) ? 'akt' : ''} ${cu.faze ? 'sfazi' : ''}" data-cas="${i}" aria-label="Délka">${cu.delka}′</button>
+      <button class="tl-mini" data-up="${i}">↑</button><button class="tl-mini cervene" data-del="${i}">✕</button></div>
+      ${cenDetail.has(i) ? cenDetailHtml(i) : ''}`; }).join('')}</div>
     <button class="tl sede" id="cen-pridat">+ Přidat úkon</button>
   </div></details>
 
@@ -957,6 +963,26 @@ async function kresliNastaveni() {
   navazNastaveni();
 }
 
+// Detail délky / fází úkonu v ceníku
+const cenDetail = new Set();
+function pruhFazi(f) {
+  return `<div class="pruh-faze"><i style="flex:${f[0]}"></i><i class="ceka" style="flex:${f[1]}"></i><i style="flex:${f[2]}"></i></div>`;
+}
+function cenDetailHtml(i) {
+  const s = N.cenik[i], cu = casUkonu(s.nazev);
+  if (!cu.faze) return `<div class="cen-det">
+    <label class="ch"><input type="checkbox" data-cpf="${i}"> Má dobu působení (volné ruce)</label>
+    <label>Délka (min)<input data-cd="${i}" inputmode="numeric" value="${cu.delka}"></label></div>`;
+  const f = cu.faze, vejde = N.cenik.filter(c => !casUkonu(c.nazev).faze && casUkonu(c.nazev).delka <= f[1]).map(c => c.nazev.toLowerCase());
+  return `<div class="cen-det">
+    <label class="ch"><input type="checkbox" data-cpf="${i}" checked> Má dobu působení (volné ruce)</label>
+    <div class="tri"><label>Nanesení (min)<input data-cf="${i}:0" inputmode="numeric" value="${f[0]}"></label>
+    <label>Působení (min)<input data-cf="${i}:1" inputmode="numeric" value="${f[1]}"></label>
+    <label>Dokončení (min)<input data-cf="${i}:2" inputmode="numeric" value="${f[2]}"></label></div>
+    <div id="pruh-${i}">${pruhFazi(f)}</div>
+    <p class="info" id="pruh-info-${i}">celkem ${delkaText(soucetFazi(f))}${vejde.length ? ' · během působení se vejde: ' + esc(vejde.join(', ')) : ''}</p></div>`;
+}
+
 function navazNastaveni() {
   const root = $('#v-nastaveni');
   root.oninput = e => {
@@ -964,6 +990,15 @@ function navazNastaveni() {
     if (t.dataset.f) { N.firma[t.dataset.f] = t.value; if (t.dataset.f === 'ucet') $('#ucet-info').innerHTML = ucetInfo(); }
     else if (t.dataset.cn) N.cenik[+t.dataset.cn].nazev = t.value;
     else if (t.dataset.cc) { const c = cislo(t.value); if (c >= 0) N.cenik[+t.dataset.cc].cena = c; }
+    else if (t.dataset.cd) { const c = parseInt(t.value, 10); if (c > 0) { N.cenik[+t.dataset.cd].delka = c; const b = $(`[data-cas="${t.dataset.cd}"]`); if (b) b.textContent = c + '′'; } }
+    else if (t.dataset.cf) {
+      const [i, k] = t.dataset.cf.split(':').map(Number), c = parseInt(t.value, 10);
+      if (!(c >= 0)) return;
+      const f = [...casUkonu(N.cenik[i].nazev).faze]; f[k] = c; N.cenik[i].faze = f; N.cenik[i].delka = soucetFazi(f);
+      $(`#pruh-${i}`).innerHTML = pruhFazi(f);
+      $(`#pruh-info-${i}`).textContent = 'celkem ' + delkaText(soucetFazi(f));
+      const b = $(`[data-cas="${i}"]`); if (b) b.textContent = soucetFazi(f) + '′';
+    }
     else if (t.dataset.t === 'epsonIp') N.tisk.epsonIp = t.value.trim();
     else if (t.dataset.e === 'idJednotky' || t.dataset.e === 'idPokl') N.eet[t.dataset.e] = t.value.trim();
     else return;
@@ -979,6 +1014,13 @@ function navazNastaveni() {
     else if (t.dataset.t === 'automaticky') N.tisk.automaticky = t.checked;
     else if (t.dataset.t === 'autoUzaverka') { N.tisk.autoUzaverka = t.checked; if (t.checked) await kv.set('uzaverka-posledni', denPosun(dnes(), -1)); }
     else if (t.dataset.t === 'autoCas') N.tisk.autoCas = t.value || '22:00';
+    else if (t.dataset.cpf) {
+      const i = +t.dataset.cpf, s = N.cenik[i], cu = casUkonu(s.nazev);
+      if (t.checked) { const v = (VYCHOZI_CASY.find(([re]) => re.test(s.nazev)) || [])[1]; s.faze = v && v.faze ? v.faze : [Math.round(cu.delka / 3), Math.round(cu.delka / 3), cu.delka - 2 * Math.round(cu.delka / 3)]; }
+      else { s.faze = null; s.delka = cu.delka; }
+      s.delka = casUkonu(s.nazev).delka;
+      await ulozNastaveni(); return kresliNastaveni();
+    }
     else if (t.dataset.q === 'jenPrevod') N.firma.qrJenPrevod = t.checked;
     else if (t.dataset.q === 'logo') N.firma.logoNaUctence = t.checked;
     else if (t.id === 'qr-soubor') {
@@ -992,8 +1034,9 @@ function navazNastaveni() {
   };
   root.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.del) { N.cenik.splice(+b.dataset.del, 1); await ulozNastaveni(); kresliNastaveni(); }
-    if (b.dataset.up && +b.dataset.up > 0) { const i = +b.dataset.up; [N.cenik[i - 1], N.cenik[i]] = [N.cenik[i], N.cenik[i - 1]]; await ulozNastaveni(); kresliNastaveni(); }
+    if (b.dataset.cas) { const i = +b.dataset.cas; if (cenDetail.has(i)) cenDetail.delete(i); else cenDetail.add(i); return kresliNastaveni(); }
+    if (b.dataset.del) { cenDetail.clear(); N.cenik.splice(+b.dataset.del, 1); await ulozNastaveni(); kresliNastaveni(); }
+    if (b.dataset.up && +b.dataset.up > 0) { cenDetail.clear(); const i = +b.dataset.up; [N.cenik[i - 1], N.cenik[i]] = [N.cenik[i], N.cenik[i - 1]]; await ulozNastaveni(); kresliNastaveni(); }
   };
   const qs = $('#qr-smazat');
   if (qs) qs.onclick = async () => { if (await potvrd('Odebrat QR kód?')) { N.firma.qr = ''; await ulozNastaveni(); await nactiQr(); kresliNastaveni(); } };
@@ -1296,6 +1339,73 @@ const naMin = c => { const [h, m] = String(c || '0:0').split(':').map(Number); r
 const naCas = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 const delkaText = n => n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ' ' + (n % 60) + ' min' : ''}` : n + ' min';
 const cenaUkonu = nazvy => (nazvy || []).reduce((a, n) => { const c = N.cenik.find(x => x.nazev === n); return a + (c ? c.cena : 0); }, 0);
+
+// Délka úkonu a jeho fáze [nanesení, působení, dokončení] – z ceníku, jinak odhad podle názvu
+const VYCHOZI_CASY = [[/barv|tón|ton/i, { faze: [20, 35, 35] }], [/mel[ií]r|balay|odbarv/i, { faze: [45, 40, 35] }], [/trval/i, { faze: [40, 30, 50] }],
+  [/d[aá]msk/i, { delka: 45 }], [/p[aá]nsk/i, { delka: 30 }], [/d[eě]t/i, { delka: 30 }], [/fouk|myt/i, { delka: 30 }], [/vous|holen/i, { delka: 15 }],
+  [/regener|kúr|kur/i, { delka: 30 }], [/účes|uces|společ|svateb/i, { delka: 60 }]];
+const soucetFazi = f => f[0] + f[1] + f[2];
+function casUkonu(nazev) {
+  const c = N.cenik.find(x => x.nazev === nazev) || {};
+  if (Array.isArray(c.faze)) return { faze: c.faze, delka: soucetFazi(c.faze) };
+  const v = (VYCHOZI_CASY.find(([re]) => re.test(nazev)) || [])[1];
+  if (c.delka > 0) return { delka: c.delka };
+  if (v && v.faze && c.faze !== null) return { faze: v.faze, delka: soucetFazi(v.faze) };
+  if (v) return { delka: v.faze ? soucetFazi(v.faze) : v.delka };
+  return { delka: 30 };
+}
+const prirozenaDelka = ukony => (ukony || []).reduce((a, u) => a + casUkonu(u).delka, 0);
+
+// Rozdělení objednávky na části: práce (kadeřnice pracuje) a čekání (působení – volné ruce)
+function segmentyObj(o) {
+  const z = naMin(o.cas); let t = z; const segs = [];
+  const pridej = (typ, d, nazev) => {
+    if (!(d > 0)) return;
+    const p = segs[segs.length - 1];
+    if (p && p.typ === 'prace' && typ === 'prace') { p.do += d; p.nazvy.push(nazev); }
+    else segs.push({ typ, od: t, do: t + d, nazvy: [nazev] });
+    t += d;
+  };
+  for (const u of o.ukony || []) {
+    const c = casUkonu(u), m = u.toLowerCase();
+    if (c.faze) { pridej('prace', c.faze[0], 'Nanesení – ' + m); pridej('ceka', c.faze[1], 'Působení – ' + m); pridej('prace', c.faze[2], 'Dokončení – ' + m); }
+    else pridej('prace', c.delka, u);
+  }
+  if (!segs.length) segs.push({ typ: 'prace', od: z, do: z + (o.delka || 60), nazvy: ['bez úkonu'] });
+  const cil = z + (o.delka || t - z), posl = segs[segs.length - 1];
+  if (cil !== posl.do) posl.do = Math.max(posl.od + 5, cil); // ručně zadaná délka – rozdíl jde do poslední části
+  return segs;
+}
+const pracovniMinuty = o => segmentyObj(o).filter(x => x.typ === 'prace').reduce((a, x) => a + x.do - x.od, 0);
+const nazevSegmentu = sg => sg.nazvy.join(' + ');
+
+// Překryv práce nové objednávky s prací jiné (čekání se nepočítá – to jsou volné ruce)
+function najdiKolizi(nova, vse) {
+  const ns = segmentyObj(nova).filter(x => x.typ === 'prace');
+  for (const o of vse) {
+    if (o.id === nova.id || o.datum !== nova.datum || o.stav === 'zruseno' || o.smazano) continue;
+    for (const sg of segmentyObj(o)) if (sg.typ === 'prace') for (const n of ns) if (n.od < sg.do && sg.od < n.do) return { o, sg };
+  }
+  return null;
+}
+function navrhniCas(nova, vse) {
+  const delka = segmentyObj(nova).reduce((a, x) => Math.max(a, x.do), 0) - naMin(nova.cas);
+  for (let t = Math.ceil((naMin(nova.cas) + 1) / 5) * 5; t + delka <= PRAC_DO + 60; t += 5) {
+    if (!najdiKolizi({ ...nova, cas: naCas(t) }, vse)) return naCas(t);
+  }
+  return null;
+}
+function oknoKolize(kol, navrh) {
+  return new Promise(res => {
+    const jm = (kol.o.zakaznice && kol.o.zakaznice.jmeno) || kol.o.jmeno || 'jiné zákaznici';
+    const m = modal(`<div class="kol-hlava"><span class="kol-ik">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18v.5"/></svg>'}</span>
+      <div><h3>Překryv s jinou objednávkou</h3><p>V ${naCas(kol.sg.od)}–${naCas(kol.sg.do)} je na řadě <b>${esc(jm)}</b> (${esc(nazevSegmentu(kol.sg).toLowerCase())}) a máte plné ruce.</p></div></div>
+      ${navrh ? `<div class="kol-navrh"><b>Nejbližší volný čas: ${navrh}</b></div>` : ''}
+      <div class="kol-tl">${navrh ? `<button class="tl" data-a="posun">Posunout na ${navrh}</button>` : ''}
+        <button class="tl sede" data-a="ulozit">Uložit i tak</button><button class="tl-text" data-a="zpet">Zpět k úpravě</button></div>`);
+    m.el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { m.zavri(); res(b.dataset.a); });
+  });
+}
 const denDatum = den => { const [r, m, d] = den.split('-').map(Number); return new Date(r, m - 1, d, 12); };
 let objDen = null;
 
@@ -1310,7 +1420,7 @@ async function kresliObjednavky() {
   const bunek = Math.ceil(((new Date(rok, mes, 1, 12).getDay() + 6) % 7 + dniVMes) / 7) * 7;
   const vse = (await objednavky.all()).filter(o => o.stav !== 'zruseno');
   const pocty = {}, minuty = {};
-  for (const o of vse) { pocty[o.datum] = (pocty[o.datum] || 0) + 1; minuty[o.datum] = (minuty[o.datum] || 0) + (o.delka || 60); }
+  for (const o of vse) { pocty[o.datum] = (pocty[o.datum] || 0) + 1; minuty[o.datum] = (minuty[o.datum] || 0) + pracovniMinuty(o); }
   const kapacita = PRAC_DO - PRAC_OD;
   const bunky = Array.from({ length: bunek }, (_, i) => {
     const d = denPosun(start, i), x = denDatum(d), mimo = x.getMonth() !== mes;
@@ -1327,21 +1437,54 @@ async function kresliObjednavky() {
     return `<div class="osa-r"><span class="osa-cas mal">${naCas(zac)}</span><span class="osa-car"><i class="linka"></i></span>
       <button class="osa-volno" data-volno="${naCas(zac)}">+ volno ${delkaText(doMin - zac)} – přidat objednávku</button></div>`;
   };
+  // části objednávek a vnoření do doby působení jiné objednávky
+  const info = dne.map(o => { const segs = segmentyObj(o); return { o, segs, z: naMin(o.cas), k: segs[segs.length - 1].do }; });
+  for (const x of info) for (const y of info) {
+    if (x === y || x.rodic || y.rodic) continue;
+    const w = y.segs.find(sg => sg.typ === 'ceka' && x.z >= sg.od && x.k <= sg.do);
+    if (w) { x.rodic = y; x.okno = w; }
+  }
+  const jmeno = o => (o.zakaznice && o.zakaznice.jmeno) || o.jmeno || 'Bez jména';
+  const vlozena = x => {
+    const o = x.o, hotovo = o.stav === 'hotovo', probiha = jeDnes && tedMin >= x.z && tedMin < x.k && !hotovo;
+    return `<div class="vlozena ${hotovo ? 'hotovo' : ''} ${probiha ? 'ted' : ''}" data-obj="${o.id}">
+      <div class="vl-t"><small>${esc(o.cas)} · vloženo během působení</small><b>${esc(jmeno(o))}</b><span>${esc((o.ukony || []).join(' + ') || 'bez úkonu')} · ${delkaText(x.k - x.z)}</span></div>
+      <div class="vl-p"><span class="ok-cena">${hotovo ? '✓ ' + cena(o.zaplaceno || 0) : cena(cenaUkonu(o.ukony))}</span>
+      ${!hotovo && objDen <= dnes() ? `<button class="tl mini" data-markuj="${o.id}">Namarkovat</button>` : ''}</div></div>`;
+  };
+  const castOsy = (x, sg) => {
+    if (sg.typ !== 'ceka') return `<div class="faze prace"><b>${esc(nazevSegmentu(sg))}</b><span>${naCas(sg.od)}–${naCas(sg.do)}</span></div>`;
+    const deti = info.filter(y => y.okno === sg).sort((a, b) => a.z - b.z);
+    // největší volný kus okna, kam se dá ještě něco vložit
+    let kur = sg.od, nejOd = 0, nejDel = 0;
+    for (const d of [...deti, { z: sg.do, k: sg.do }]) {
+      const od = jeDnes ? Math.max(kur, Math.ceil(tedMin / 5) * 5) : kur;
+      if (d.z - od > nejDel) { nejDel = d.z - od; nejOd = od; }
+      kur = Math.max(kur, d.k);
+    }
+    const lzeVlozit = nejDel >= 15 && objDen >= dnes();
+    return `<div class="faze ceka"><b>Působení · volné ruce ${delkaText(sg.do - sg.od)}</b><span>${naCas(sg.od)}–${naCas(sg.do)}</span>
+      ${deti.map(vlozena).join('')}
+      ${lzeVlozit ? `<button class="faze-volno" data-volno="${naCas(nejOd)}" data-max="${nejDel}" data-rodic="${x.o.id}" data-okno="${naCas(sg.od)}–${naCas(sg.do)}">+ volno ${delkaText(nejDel)} během působení – vložit krátký úkon</button>` : ''}</div>`;
+  };
   const radky = [];
   let kurzor = PRAC_OD;
-  for (const o of dne) {
-    const z = naMin(o.cas), k = z + (o.delka || 60);
+  for (const x of info.filter(y => !y.rodic)) {
+    const o = x.o, z = x.z, k = x.k;
     radky.push(volno(kurzor, z));
     const hotovo = o.stav === 'hotovo', probiha = jeDnes && tedMin >= z && tedMin < k && !hotovo;
     const markovat = !hotovo && objDen <= dnes();
+    const sFazemi = x.segs.some(sg => sg.typ === 'ceka');
     radky.push(`<div class="osa-r">
       <span class="osa-cas">${esc(o.cas)}</span>
       <span class="osa-car"><i class="tecka ${hotovo ? 'hotovo' : probiha ? 'ted' : ''}"></i><i class="linka"></i></span>
-      <div class="osa-karta ${probiha ? 'ted' : ''} ${hotovo ? 'hotovo' : ''}" data-obj="${o.id}">
-        <div class="ok-r1"><b>${esc((o.zakaznice && o.zakaznice.jmeno) || o.jmeno || 'Bez jména')}</b>
+      <div class="osa-karta ${probiha ? 'ted' : ''} ${hotovo ? 'hotovo' : ''} ${sFazemi ? 'sfazemi' : ''}" data-obj="${o.id}">
+        <div class="ok-r1"><b>${esc(jmeno(o))}</b>
           <span class="ok-cena">${hotovo ? '✓ ' + cena(o.zaplaceno || 0) : cena(cenaUkonu(o.ukony))}</span></div>
-        <div class="ok-r2"><small>${esc((o.ukony || []).join(' + ') || 'bez úkonu')} · ${delkaText(o.delka || 60)}${probiha ? ' · <em>teď</em>' : ''}</small>
-          ${markovat ? `<button class="tl mini" data-markuj="${o.id}">Namarkovat</button>` : ''}</div>
+        <div class="ok-r2"><small>${esc((o.ukony || []).join(' + ') || 'bez úkonu')} · ${delkaText(k - z)}${probiha ? ' · <em>teď</em>' : ''}</small>
+          ${markovat && !sFazemi ? `<button class="tl mini" data-markuj="${o.id}">Namarkovat</button>` : ''}</div>
+        ${sFazemi ? `<div class="faze-seznam">${x.segs.map(sg => castOsy(x, sg)).join('')}</div>
+          ${markovat ? `<div class="ok-r3"><button class="tl mini" data-markuj="${o.id}">Namarkovat</button></div>` : ''}` : ''}
       </div></div>`);
     kurzor = Math.max(kurzor, k);
   }
@@ -1353,13 +1496,18 @@ async function kresliObjednavky() {
     <div class="kal-mrizka">${['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'].map(d => `<span class="kal-dt">${d}</span>`).join('')}${bunky}</div>
     <div class="kal-legenda"><i></i><span>obsazenost dne</span><i class="plno"></i><span>skoro plno</span></div>
     <div class="den-nadpis"><b>${DNY_CELE[d0.getDay()]} ${d0.getDate()}. ${d0.getMonth() + 1}.${dne.length ? ' · ' + pocetText(dne.length) : ''}</b>${dne.length ? `<small>${cena(odhad)}</small>` : ''}</div>
+    ${info.some(x => x.segs.some(sg => sg.typ === 'ceka')) ? '<div class="faze-legenda"><span><i class="lg-prace"></i>práce</span><span><i class="lg-ceka"></i>působení – volné ruce</span><span><i class="lg-vl"></i>vloženo</span></div>' : ''}
     <div class="osa">${radky.join('') || '<p class="prazdne">Žádné objednávky.</p>'}</div>`;
   v.querySelectorAll('[data-den]').forEach(b => b.onclick = () => { objDen = b.dataset.den; kresliObjednavky(); });
   $('.osa', v).onclick = async e => {
     const mk = e.target.closest('[data-markuj]');
     if (mk) return namarkujObjednavku(mk.dataset.markuj);
     const vo = e.target.closest('[data-volno]');
-    if (vo) { if (await upravObjednavku({ datum: objDen, cas: vo.dataset.volno })) kresliObjednavky(); return; }
+    if (vo) {
+      const okno = vo.dataset.max ? { max: +vo.dataset.max, rodic: vo.dataset.rodic, text: vo.dataset.okno } : null;
+      if (await upravObjednavku({ datum: objDen, cas: vo.dataset.volno, ...(okno ? { okno } : {}) })) kresliObjednavky();
+      return;
+    }
     const o = e.target.closest('[data-obj]');
     if (o) { const x = await objednavky.get(o.dataset.obj); if (x && await upravObjednavku(x)) kresliObjednavky(); }
   };
@@ -1413,40 +1561,76 @@ function navazTahObjednavky() {
   v.addEventListener('touchcancel', konec);
 }
 
-// Formulář objednávky; vrací true po uložení/smazání
+// Formulář objednávky; vrací true po uložení/smazání. o.okno = vložení do doby působení {max, rodic, text}
 function upravObjednavku(o = {}) {
-  return new Promise(res => {
+  return new Promise(async res => {
     let zak = o.zakaznice || null;
+    const okno = o.okno || null;
     const vybrane = new Set(o.ukony || []);
+    let delkaRucne = !!o.id;
+    const rodic = okno && okno.rodic ? await objednavky.get(okno.rodic) : null;
     const delky = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240];
+    const vejde = c => !okno || (!casUkonu(c.nazev).faze && casUkonu(c.nazev).delka <= okno.max);
     const m = modal(`<h3>${o.id ? 'Objednávka' : 'Nová objednávka'}</h3>
+      ${okno ? `<div class="okno-info"><b>Během působení</b><br>${esc(rodic ? ((rodic.zakaznice && rodic.zakaznice.jmeno) || '') + ' – ' + (rodic.ukony || []).join(' + ').toLowerCase() : '')} · volno ${esc(okno.text || '')} (${delkaText(okno.max)})</div>` : ''}
       <button class="kosik-zak" id="o-zak"></button>
       <div class="dva-vzdy"><label>Datum<input type="date" id="o-datum" value="${esc(o.datum || dnes())}"></label>
-      <label>Čas<input type="time" id="o-cas" step="900" value="${esc(o.cas ? o.cas.padStart(5, '0') : '09:00')}"></label></div>
-      <label>Úkony</label><div class="cipy" id="o-ukony">${N.cenik.map(c => `<button class="cip ${vybrane.has(c.nazev) ? 'akt' : ''}" data-u="${esc(c.nazev)}">${esc(c.nazev)}</button>`).join('')}</div>
-      <label>Délka<select id="o-delka">${delky.map(d => `<option value="${d}" ${(o.delka || 60) === d ? 'selected' : ''}>${delkaText(d)}</option>`).join('')}</select></label>
+      <label>Čas<input type="time" id="o-cas" step="300" value="${esc(o.cas ? o.cas.padStart(5, '0') : '09:00')}"></label></div>
+      <label>${okno ? `Úkony, které se vejdou do ${delkaText(okno.max)}` : 'Úkony'}</label><div class="cipy" id="o-ukony">${N.cenik.map(c => {
+        const ok = vejde(c), cu = casUkonu(c.nazev);
+        return `<button class="cip ${vybrane.has(c.nazev) ? 'akt' : ''} ${ok ? '' : 'nevejde'}" data-u="${esc(c.nazev)}" ${ok ? '' : 'disabled'}>${esc(c.nazev)}${okno && ok ? ` <small>${cu.delka} min</small>` : ''}</button>`;
+      }).join('')}</div>
+      <label>Délka<select id="o-delka"></select></label>
       <label>Poznámka<input id="o-pozn" value="${esc(o.poznamka)}"></label>
       <p class="info" id="o-odhad"></p>
       <div class="radek-tl">${o.id ? '<button class="tl cervene" data-smaz>Smazat</button>' : ''}<button class="tl sede" data-n>Zrušit</button>
         ${o.id && o.stav !== 'hotovo' ? '<button class="tl sede" data-mark>Namarkovat</button>' : ''}<button class="tl" data-ok>Uložit</button></div>`, { tridy: 'siroky' });
+    const sel = $('#o-delka', m.el);
+    const nastavDelku = d => {
+      const moznosti = [...new Set([...delky, d])].sort((a, b) => a - b);
+      sel.innerHTML = moznosti.map(x => `<option value="${x}" ${x === d ? 'selected' : ''}>${delkaText(x)}</option>`).join('');
+    };
+    nastavDelku(o.delka || (vybrane.size ? prirozenaDelka([...vybrane]) : okno ? Math.min(30, okno.max) : 60));
+    sel.onchange = () => { delkaRucne = true; kresliZak(); };
     const kresliZak = () => {
       $('#o-zak', m.el).innerHTML = zak ? `<span class="av mini">${esc(inicialy(zak.jmeno))}</span><b>${esc(zak.jmeno)}</b><small>změnit</small>`
         : '<span class="av mini prazdny">+</span><span>Vybrat zákaznici</span>';
-      $('#o-odhad', m.el).textContent = vybrane.size ? 'Odhad: ' + cena(cenaUkonu([...vybrane])) : '';
+      const konec = naMin($('#o-cas', m.el).value || '9:00') + +sel.value;
+      $('#o-odhad', m.el).textContent = (vybrane.size ? 'Odhad: ' + cena(cenaUkonu([...vybrane])) + ' · ' : '') + 'konec ' + naCas(konec)
+        + (okno && rodic ? ` (působení končí ${okno.text.split('–')[1]})` : '');
     };
     kresliZak();
+    $('#o-cas', m.el).onchange = kresliZak;
     $('#o-zak', m.el).onclick = async () => { const z = await vyberZakaznici(); if (z) { zak = { id: z.id, jmeno: z.jmeno }; kresliZak(); } };
     $('#o-ukony', m.el).onclick = e => {
-      const b = e.target.closest('[data-u]'); if (!b) return;
+      const b = e.target.closest('[data-u]'); if (!b || b.disabled) return;
       const n = b.dataset.u; if (vybrane.has(n)) vybrane.delete(n); else vybrane.add(n);
-      b.classList.toggle('akt', vybrane.has(n)); kresliZak();
+      b.classList.toggle('akt', vybrane.has(n));
+      if (!delkaRucne && vybrane.size) nastavDelku(prirozenaDelka([...vybrane]));
+      kresliZak();
     };
-    const data = () => ({ ...o, zakaznice: zak, datum: $('#o-datum', m.el).value || dnes(), cas: naCas(naMin($('#o-cas', m.el).value || '9:00')),
-      ukony: [...vybrane], delka: +$('#o-delka', m.el).value, poznamka: $('#o-pozn', m.el).value.trim(), stav: o.stav || 'objednano' });
+    const data = () => {
+      const { okno: _o, ...zbytek } = o;
+      return { ...zbytek, zakaznice: zak, datum: $('#o-datum', m.el).value || dnes(), cas: naCas(naMin($('#o-cas', m.el).value || '9:00')),
+        ukony: [...vybrane], delka: +sel.value, poznamka: $('#o-pozn', m.el).value.trim(), stav: o.stav || 'objednano' };
+    };
+    // kontrola překryvu před uložením; vrací uložitelná data nebo null
+    const zkontroluj = async () => {
+      let d = data();
+      const vse = await objednavky.all();
+      const kol = najdiKolizi(d, vse);
+      if (!kol) return d;
+      const navrh = navrhniCas(d, vse);
+      const volba = await oknoKolize(kol, navrh);
+      if (volba === 'posun') { d = { ...d, cas: navrh }; $('#o-cas', m.el).value = navrh.padStart(5, '0'); return d; }
+      if (volba === 'ulozit') return d;
+      return null;
+    };
     $('[data-n]', m.el).onclick = () => { m.zavri(); res(false); };
     $('[data-ok]', m.el).onclick = async () => {
       if (!zak) return toast('Vyberte zákaznici', 'chyba');
-      const ulozena = await objednavky.put(data()); objDen = ulozena.datum;
+      const d = await zkontroluj(); if (!d) return;
+      const ulozena = await objednavky.put(d); objDen = ulozena.datum;
       m.zavri(); toast('Objednávka uložena', 'ok'); res(true);
     };
     const sm = $('[data-smaz]', m.el);
@@ -1508,7 +1692,6 @@ async function naplnTestovaciData() {
     m: [[['Pánský střih'], 30], [['Pánský střih', 'Úprava vousů'], 45], [['Úprava vousů'], 15]],
     d: [[['Dětský střih'], 30]],
   };
-  const DELKY = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240];
   const dnesek = dnes();
   let obj = 0;
   for (let d = '2026-12-01'; d <= '2027-01-31'; d = denPosun(d, 1)) {
@@ -1522,12 +1705,25 @@ async function naplnTestovaciData() {
       const z = vyber(zakaznicky);
       let [ukony, delka] = vyber(NABIDKA[z.typ]);
       ukony = ukony.map(uk).filter(Boolean); if (!ukony.length) continue;
-      delka = DELKY.find(x => x >= delka) || 60;
+      delka = prirozenaDelka(ukony);
       if (cas + delka > PRAC_DO) break;
       const hotovo = d < dnesek;
-      await objednavky.put({ datum: d, cas: naCas(cas), delka, ukony, zakaznice: { id: z.id, jmeno: z.jmeno }, poznamka: '',
-        stav: hotovo ? 'hotovo' : 'objednano', ...(hotovo ? { zaplaceno: cenaUkonu(ukony) } : {}), test: true });
-      obj++; obsazeno += delka;
+      const nova = { datum: d, cas: naCas(cas), delka, ukony, zakaznice: { id: z.id, jmeno: z.jmeno }, poznamka: '',
+        stav: hotovo ? 'hotovo' : 'objednano', ...(hotovo ? { zaplaceno: cenaUkonu(ukony) } : {}), test: true };
+      await objednavky.put(nova);
+      obj++; obsazeno += pracovniMinuty(nova);
+      // občas krátký úkon během působení (pánský / dětský střih, vousy)
+      const okno = segmentyObj(nova).find(sg => sg.typ === 'ceka' && sg.do - sg.od >= 25);
+      if (okno && nah() < 0.55) {
+        const kratke = zakaznicky.filter(x => x.typ !== 'z'), k = vyber(kratke);
+        const moz = NABIDKA[k.typ].map(([u]) => u.map(uk).filter(Boolean)).filter(u => u.length && prirozenaDelka(u) <= okno.do - okno.od - 5);
+        if (moz.length) {
+          const u2 = vyber(moz);
+          await objednavky.put({ datum: d, cas: naCas(okno.od + 5), delka: prirozenaDelka(u2), ukony: u2, zakaznice: { id: k.id, jmeno: k.jmeno }, poznamka: '',
+            stav: hotovo ? 'hotovo' : 'objednano', ...(hotovo ? { zaplaceno: cenaUkonu(u2) } : {}), test: true });
+          obj++; obsazeno += prirozenaDelka(u2);
+        }
+      }
       cas += delka + (nah() < 0.35 ? vyber([15, 30, 60]) : 0); // občas mezera
     }
   }
@@ -1675,7 +1871,7 @@ function hlidejKlavesnici() {
 }
 
 // ================= START =================
-const VERZE = '1.23.1';
+const VERZE = '1.24.0';
 async function start() {
   const uv = document.getElementById('uvod-verze'); if (uv) uv.textContent = 'verze ' + VERZE;
   await nactiNastaveni();
